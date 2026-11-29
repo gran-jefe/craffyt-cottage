@@ -75,7 +75,6 @@ export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props
       }
     }
     if (categories.length === 0) return 'Keep at least one category so customers can browse.'
-    if (collections.length === 0) return 'Keep at least one collection.'
     return ''
   }
 
@@ -172,6 +171,16 @@ export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props
                       placeholder="Optional one-line description for the shop"
                       className="w-full min-h-[44px] px-3 rounded-xl border border-[#E2DACA] bg-white text-base sm:text-sm"
                     />
+                    <label className="inline-flex min-h-[44px] items-center gap-2 text-sm text-[#0F1F1D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={loadFailed}
+                        checked={Boolean((row as Row<CatalogCollection>).live)}
+                        onChange={(e) => update({ live: e.target.checked })}
+                        className="h-5 w-5 accent-[#062E2C] focus-visible:ring-2 focus-visible:ring-[#062E2C]"
+                      />
+                      <span>Live now: feature on the shop&apos;s front page</span>
+                    </label>
                   </>
                 )}
                 <p className="text-xs text-[#3F4F4C]">

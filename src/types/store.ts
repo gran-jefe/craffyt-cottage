@@ -186,6 +186,8 @@ export interface CatalogCollection {
   id: string
   name: string
   description?: string
+  /** Running now: the storefront hero promotes the first live collection. Off = campaign ended. */
+  live?: boolean
 }
 
 /** Admin-managed shop structure, stored at settings/catalog and readable by everyone. */

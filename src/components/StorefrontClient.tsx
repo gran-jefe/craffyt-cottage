@@ -297,14 +297,12 @@ export function StorefrontClient() {
   const heroImage = '/images/hero-pearl-bag.jpg'
 
   /**
-   * The collection the hero leads with: the first one in the admin's Catalogue order that has
-   * pieces in the shop. Reorder collections in Catalogue to change it.
+   * The collection the hero leads with: the first one marked "Live now" in Catalogue that has
+   * pieces in the shop. None live = the hero invites people to browse everything.
    */
   const heroCollection = useMemo(
     () =>
-      catalog.collections.find((c) => products.some((p) => collectionOf(p, catalog)?.id === c.id)) ??
-      catalog.collections[0] ??
-      null,
+      catalog.collections.find((c) => c.live && products.some((p) => collectionOf(p, catalog)?.id === c.id)) ?? null,
     [catalog, products]
   )
   /** "Prima Collection" → "PRIMA": the collection reads as a named range, not the brand. */
@@ -541,7 +539,10 @@ export function StorefrontClient() {
                   {categoryPhrase.charAt(0).toLowerCase() + categoryPhrase.slice(1)} made by women, for women.
                 </>
               ) : (
-                <>{categoryPhrase}, handcrafted by women, for women.</>
+                <>
+                  {categoryPhrase}, handcrafted by women, for women. There&apos;s no collection running right now, so
+                  browse everything we have in the shop.
+                </>
               )}
             </p>
 
@@ -556,7 +557,7 @@ export function StorefrontClient() {
                 }}
                 className="w-full sm:w-auto min-h-[48px] px-5 rounded-xl bg-[#E6C975] hover:bg-[#F1DA9A] active:bg-[#D9B95C] text-[#04201F] text-sm font-semibold tracking-wide inline-flex items-center justify-start gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#062E2C] focus-visible:ring-[#E6C975]"
               >
-                <span>{heroCollection ? `Shop the ${heroCollectionName}` : 'Shop the collection'}</span>
+                <span>{heroCollection ? `Shop the ${heroCollectionName}` : 'Browse all pieces'}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </a>
               <a

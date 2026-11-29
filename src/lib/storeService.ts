@@ -917,6 +917,7 @@ export async function saveCatalog(catalog: Catalog): Promise<void> {
       id: c.id,
       name: c.name.trim(),
       ...(c.description?.trim() ? { description: c.description.trim() } : {}),
+      live: Boolean(c.live),
     })),
     updatedAt: new Date().toISOString(),
   }
