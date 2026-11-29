@@ -34,7 +34,6 @@ import { hasVariants, priceRange, uniqueOptions } from '@/lib/variants'
 import { ProductOptionsDialog } from '@/components/ProductOptionsDialog'
 import { categoryOf, collectionName, collectionOf, sizeLabelFor } from '@/lib/catalog'
 import { useCatalog } from '@/lib/useCatalog'
-import { HeroSlideshow } from '@/components/HeroSlideshow'
 import type { Product, StoreSettings } from '@/types/store'
 
 /** "3 colours · 2 sizes" for the product card. */
@@ -294,11 +293,8 @@ export function StorefrontClient() {
     return out
   }, [filtersActive, sort, categoryTabs, products, catalog])
 
-  /** Featured pieces for the hero slideshow: featured first, then newest, in stock only. */
-  const heroPieces = useMemo(
-    () => sortProducts(products.filter((p) => p.stock > 0), 'featured').slice(0, 6),
-    [products]
-  )
+  /** Hero background: a dedicated high-resolution photo (product thumbnails are too small to fill the screen). */
+  const heroImage = '/images/hero-pearl-bag.jpg'
 
   /**
    * The collection the hero leads with: the first one in the admin's Catalogue order that has
@@ -512,8 +508,19 @@ export function StorefrontClient() {
       {/* HERO: the logo's deep teal, one brand moment. Words and actions on the left, the pieces
           on the right (below on phones). Collection and categories come from the admin's Catalogue. */}
       <section aria-labelledby="hero-heading" className="relative overflow-hidden bg-[#062E2C] text-[#FAF8F4]">
-        <div aria-hidden="true" className="hero-silk absolute inset-0" />
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-12 sm:pt-16 sm:pb-16 lg:py-20 grid gap-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-16">
+        {/* Full-bleed photo of the lead piece, fading into the teal behind the words. */}
+        <div aria-hidden="true" className="absolute inset-x-0 top-0 lg:inset-0">
+          <img
+            src={heroImage}
+            alt=""
+            width={1600}
+            height={1333}
+            fetchPriority="high"
+            className="block w-full h-auto lg:h-full lg:object-cover lg:object-center"
+          />
+          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(6,46,44,0)_45%,rgba(6,46,44,0.75)_80%,#062E2C_100%)] lg:bg-[linear-gradient(to_right,#062E2C_0%,rgba(6,46,44,0.9)_38%,rgba(6,46,44,0.15)_70%,rgba(6,46,44,0)_100%)]" />
+        </div>
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-[62vw] pb-12 sm:pb-16 lg:pt-32 lg:pb-32 lg:min-h-[640px] flex items-end lg:items-center">
           <div className="max-w-xl">
             <h1
               id="hero-heading"
@@ -561,9 +568,6 @@ export function StorefrontClient() {
               </a>
             </div>
           </div>
-
-          {/* Featured pieces as a slideshow beside the words (below them on phones) */}
-          <HeroSlideshow pieces={heroPieces} loading={loadingProducts} onView={viewInShop} />
         </div>
       </section>
 
