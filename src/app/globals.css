@@ -88,3 +88,42 @@ label:has(> input[type='file']:focus-visible) {
     radial-gradient(80% 70% at 100% 100%, rgb(0 0 0 / 0.28), transparent 60%),
     linear-gradient(160deg, #0b3d3a 0%, #062e2c 55%, #04201f 100%);
 }
+
+/* ---------- Motion: calm, quick, and off for reduced-motion visitors ---------- */
+@keyframes cc-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cc-settle {
+  from { opacity: 0; transform: scale(1.06); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes cc-breathe {
+  from { transform: scale(1); }
+  to { transform: scale(1.04); }
+}
+/* Hero words arrive one after another; set --d for the stagger. */
+.cc-rise {
+  animation: cc-rise 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+/* Hero photo settles in, then drifts very slowly so the page feels alive. */
+.cc-hero-photo {
+  animation:
+    cc-settle 1400ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    cc-breathe 18s ease-in-out 1400ms infinite alternate;
+  transform-origin: 50% 30%;
+}
+/* Scroll reveal: hidden only once JS has marked the element "out" (no JS = always visible). */
+[data-reveal] {
+  transition: opacity 600ms cubic-bezier(0.22, 1, 0.36, 1), transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--d, 0ms);
+}
+[data-reveal='out'] {
+  opacity: 0;
+  transform: translateY(20px);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal='out'] { opacity: 1; transform: none; }
+  .cc-hero-photo { animation: none; }
+}
