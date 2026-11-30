@@ -575,8 +575,7 @@ export function StorefrontClient() {
                 </>
               ) : (
                 <>
-                  {categoryPhrase}, handcrafted by women, for women. There&apos;s no collection running right now, so
-                  browse everything we have in the shop.
+                  {categoryPhrase}, handcrafted by women, for women.
                 </>
               )}
             </p>
