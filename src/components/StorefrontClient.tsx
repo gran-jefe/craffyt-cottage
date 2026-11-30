@@ -147,6 +147,38 @@ export function StorefrontClient() {
 
   // Apply the URL on load and whenever something else changes it (header or hero links, back button).
   const urlQuery = searchParams.toString()
+  /* Scroll reveal: mark anything below the fold "out", then bring it in as it scrolls into view.
+     Re-runs as products load or filters change so new cards join in. */
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue
+          const el = e.target as HTMLElement
+          // Cards entering together cascade a little.
+          if (!el.style.getPropertyValue('--d')) {
+            const row = entries.filter((x) => x.isIntersecting).indexOf(e)
+            el.style.setProperty('--d', `${Math.min(row, 5) * 70}ms`)
+          }
+          el.dataset.reveal = 'in'
+          io.unobserve(el)
+        }
+      },
+      { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }
+    )
+    document.querySelectorAll<HTMLElement>('[data-reveal=""], [data-reveal="out"]').forEach((el) => {
+      if (el.getBoundingClientRect().top < window.innerHeight * 0.92) {
+        el.dataset.reveal = 'in'
+        return
+      }
+      el.dataset.reveal = 'out'
+      io.observe(el)
+    })
+    return () => io.disconnect()
+  })
+
   useEffect(() => {
     if (urlQuery === lastQuery.current) return
     const f = readFilters(new URLSearchParams(urlQuery))
@@ -423,7 +455,7 @@ export function StorefrontClient() {
     const summary = optionsSummary(product)
 
     return (
-      <li key={key ?? product.id}>
+      <li key={key ?? product.id} data-reveal="">
         <article className="group h-full flex flex-col">
           <div className="relative aspect-[4/5] rounded-xl overflow-hidden bg-[#E8DEC8]">
             <img
@@ -433,7 +465,7 @@ export function StorefrontClient() {
               height={750}
               loading="lazy"
               decoding="async"
-              className={`w-full h-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-[1.03] ${
+              className={`w-full h-full object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.05] ${
                 soldOut ? 'opacity-60 grayscale' : ''
               }`}
             />
@@ -514,7 +546,7 @@ export function StorefrontClient() {
             width={1600}
             height={1333}
             fetchPriority="high"
-            className="block w-full h-auto lg:h-full lg:object-cover lg:object-center"
+            className="cc-hero-photo block w-full h-auto lg:h-full lg:object-cover lg:object-center"
           />
           <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(6,46,44,0)_45%,rgba(6,46,44,0.75)_80%,#062E2C_100%)] lg:bg-[linear-gradient(to_right,#062E2C_0%,rgba(6,46,44,0.9)_38%,rgba(6,46,44,0.15)_70%,rgba(6,46,44,0)_100%)]" />
         </div>
@@ -522,14 +554,17 @@ export function StorefrontClient() {
           <div className="max-w-xl">
             <h1
               id="hero-heading"
-              className="font-serif-display font-normal text-[min(44px,11vw)] sm:text-6xl lg:text-[64px] leading-[1.05] tracking-[-0.01em] text-white"
+              className="cc-rise font-serif-display font-normal text-[min(44px,11vw)] sm:text-6xl lg:text-[64px] leading-[1.05] tracking-[-0.01em] text-white"
             >
               Handcrafted
               <br />
-              <em className="italic text-[#E6C975]">to be yours.</em>
+              <em className="cc-rise inline-block italic text-[#E6C975]" style={{ '--d': '160ms' } as React.CSSProperties}>
+                to be yours.
+              </em>
             </h1>
             <p
-              className={`mt-5 text-base sm:text-lg text-[#CFC6B2] leading-relaxed max-w-md transition-opacity duration-200 ${
+              style={{ '--d': '320ms' } as React.CSSProperties}
+              className={`cc-rise mt-5 text-base sm:text-lg text-[#CFC6B2] leading-relaxed max-w-md transition-opacity duration-200 ${
                 catalogLoaded ? 'opacity-100' : 'opacity-0'
               }`}
             >
@@ -547,7 +582,10 @@ export function StorefrontClient() {
             </p>
 
             {/* Both actions share the headline's left edge on every screen size. */}
-            <div className="mt-8 flex flex-col items-start sm:flex-row sm:items-center gap-3 sm:gap-6">
+            <div
+              className="cc-rise mt-8 flex flex-col items-start sm:flex-row sm:items-center gap-3 sm:gap-6"
+              style={{ '--d': '460ms' } as React.CSSProperties}
+            >
               <a
                 href={heroCollection ? `/?collection=${encodeURIComponent(heroCollection.id)}#shop` : '#shop'}
                 onClick={(e) => {
@@ -577,15 +615,15 @@ export function StorefrontClient() {
       {catalog.categories.length > 0 && (
         <nav aria-label="Shop by category" className="bg-[#FAF8F4] pt-4 sm:pt-8">
           <ul className="max-w-6xl mx-auto px-4 sm:px-6 grid gap-3 sm:grid-cols-3">
-            {categoryCards.map((c) => (
-              <li key={c.id}>
+            {categoryCards.map((c, i) => (
+              <li key={c.id} data-reveal="" style={{ '--d': `${i * 90}ms` } as React.CSSProperties}>
                 <a
                   href={`/?category=${encodeURIComponent(c.id)}#shop`}
                   onClick={(e) => {
                     e.preventDefault()
                     openCategory(c.id)
                   }}
-                  className="group grid grid-cols-[1fr_minmax(0,1.1fr)] min-h-[112px] sm:min-h-[132px] rounded-xl overflow-hidden bg-[#F4EFE6] hover:bg-[#EDE5D6] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B3D3A] focus-visible:ring-offset-2"
+                  className="group grid grid-cols-[1fr_minmax(0,1.1fr)] min-h-[112px] sm:min-h-[132px] rounded-xl overflow-hidden bg-[#F4EFE6] hover:bg-[#EDE5D6] transition-[background-color,transform,box-shadow] duration-200 motion-safe:hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-12px_rgba(4,32,31,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B3D3A] focus-visible:ring-offset-2"
                 >
                   <span className="p-4 sm:p-5 flex flex-col justify-center">
                     <span className="font-serif-display text-xl sm:text-2xl font-medium text-[#0F1F1D]">{c.name}</span>
@@ -606,7 +644,7 @@ export function StorefrontClient() {
                         height={260}
                         loading="lazy"
                         decoding="async"
-                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-[1.03]"
+                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-[1.06] duration-500"
                       />
                     )}
                   </span>
@@ -985,7 +1023,7 @@ export function StorefrontClient() {
       {/* MADE TO ORDER */}
       <section id="custom" className="py-16 sm:py-24 bg-[#062E2C] text-[#F4EFE6]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <div className="max-w-2xl mb-10 sm:mb-12">
+          <div className="max-w-2xl mb-10 sm:mb-12" data-reveal="">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#E6C975]">
               Made to order
             </p>
@@ -1266,7 +1304,7 @@ export function StorefrontClient() {
       {/* STORY & CONTACT */}
       <section className="py-16 sm:py-24 bg-[#F4EFE6]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-          <figure className="lg:col-span-7">
+          <figure className="lg:col-span-7" data-reveal="">
             <blockquote className="font-serif-display italic text-2xl sm:text-[32px] leading-snug text-[#04201F]">
               “A bead haven where creativity meets simplicity. We source beads that are skin-friendly and
               fabric-friendly, so every piece helps you stand out.”
