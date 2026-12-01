@@ -142,6 +142,46 @@ export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props
                 />
                 {kind === 'categories' ? (
                   <>
+                    {(() => {
+                      const inCategory = products.filter((p) => categoryOf(p, catalog)?.id === row.id && p.imageUrl)
+                      const chosenId = (row as Row<CatalogCategory>).highlightProductId ?? ''
+                      const chosen = inCategory.find((p) => p.id === chosenId)
+                      return (
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-11 h-11 rounded-lg overflow-hidden bg-[#E8DEC8] shrink-0">
+                            {chosen && (
+                              <img src={chosen.imageUrl} alt="" width={44} height={44} className="w-full h-full object-cover" />
+                            )}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <label htmlFor={`${kind}-${row.key}-highlight`} className="block text-xs font-semibold text-[#3F4F4C] mb-1">
+                              Highlight piece on the shop&apos;s front page
+                            </label>
+                            <select
+                              id={`${kind}-${row.key}-highlight`}
+                              disabled={loadFailed || row.isNew}
+                              value={chosen ? chosenId : ''}
+                              onChange={(e) => update({ highlightProductId: e.target.value || undefined })}
+                              className="w-full min-h-[44px] px-3 rounded-xl border border-[#E2DACA] bg-white text-base sm:text-sm disabled:opacity-60"
+                            >
+                              <option value="">
+                                {row.isNew
+                                  ? 'Save this category first'
+                                  : inCategory.length === 0
+                                  ? 'No pieces with photos yet'
+                                  : 'Automatic (top featured piece)'}
+                              </option>
+                              {inCategory.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                  {!p.active ? ' (hidden from shop)' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      )
+                    })()}
                     <label className="sr-only" htmlFor={`${kind}-${row.key}-size`}>
                       What size means for {row.name || 'this category'}
                     </label>

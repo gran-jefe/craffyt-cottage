@@ -1014,6 +1014,7 @@ export async function saveCatalog(catalog: Catalog): Promise<void> {
       id: c.id,
       name: c.name.trim(),
       ...(c.sizeLabel?.trim() ? { sizeLabel: c.sizeLabel.trim() } : {}),
+      ...(c.highlightProductId ? { highlightProductId: c.highlightProductId } : {}),
     })),
     collections: catalog.collections.map((c) => ({
       id: c.id,

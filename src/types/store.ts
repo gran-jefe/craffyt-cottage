@@ -217,6 +217,8 @@ export interface CatalogCategory {
   name: string
   /** What "size" means for this kind, e.g. "Waist size (inches)". Blank = "Size". */
   sizeLabel?: string
+  /** Product whose photo represents this category on the shop's front page. Blank = picked automatically. */
+  highlightProductId?: string
 }
 
 /** A themed range that can span categories: Prima Collection, Owambe Collection. */
