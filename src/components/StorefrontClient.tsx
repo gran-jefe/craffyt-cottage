@@ -352,11 +352,12 @@ export function StorefrontClient() {
   /** One photo per category for the "shop by category" cards: featured, in stock first. */
   const categoryCards = useMemo(() => {
     const sorted = sortProducts(products, 'featured')
-    return catalog.categories.map((c) => ({
-      id: c.id,
-      name: c.name,
-      image: sorted.find((p) => categoryOf(p, catalog)?.id === c.id && p.imageUrl)?.imageUrl,
-    }))
+    return catalog.categories.map((c) => {
+      // The admin's chosen piece, while it's still in the shop; otherwise the top piece in the category.
+      const chosen = c.highlightProductId ? products.find((p) => p.id === c.highlightProductId && p.imageUrl) : undefined
+      const fallback = sorted.find((p) => categoryOf(p, catalog)?.id === c.id && p.imageUrl)
+      return { id: c.id, name: c.name, image: (chosen ?? fallback)?.imageUrl }
+    })
   }, [products, catalog])
 
   /** Unfiltered heading: name the collection when every piece belongs to it, so PRIMA reads as one range. */
@@ -659,11 +660,11 @@ export function StorefrontClient() {
                     e.preventDefault()
                     openCategory(c.id)
                   }}
-                  className="group grid grid-cols-[1fr_minmax(0,1.1fr)] min-h-[112px] sm:min-h-[132px] rounded-xl overflow-hidden bg-[#F4EFE6] hover:bg-[#EDE5D6] transition-[background-color,transform,box-shadow] duration-200 motion-safe:hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-12px_rgba(4,32,31,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B3D3A] focus-visible:ring-offset-2"
+                  className="group grid grid-cols-[minmax(0,1fr)_42%] h-[120px] sm:h-[140px] rounded-xl overflow-hidden bg-[#F4EFE6] hover:bg-[#EDE5D6] transition-[background-color,transform,box-shadow] duration-200 motion-safe:hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-12px_rgba(4,32,31,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B3D3A] focus-visible:ring-offset-2"
                 >
                   <span className="p-4 sm:p-5 flex flex-col justify-center">
-                    <span className="font-serif-display text-xl sm:text-2xl font-medium text-[#0F1F1D]">{c.name}</span>
-                    <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-[#3F4F4C] group-hover:text-[#0B3D3A]">
+                    <span className="font-serif-display text-xl sm:text-2xl font-medium leading-tight text-[#0F1F1D] line-clamp-2">{c.name}</span>
+                    <span className="mt-1.5 inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[#3F4F4C] group-hover:text-[#0B3D3A]">
                       Shop here
                       <ArrowRight
                         className="w-3.5 h-3.5 transition-transform duration-150 motion-safe:group-hover:translate-x-0.5"
