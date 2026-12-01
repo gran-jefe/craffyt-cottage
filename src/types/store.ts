@@ -75,6 +75,8 @@ export interface OrderItem {
 export interface Order {
   id: string
   orderCode: string
+  /** Running count across all orders (1, 2, 3…), shown as #00001. Missing on orders not numbered yet. */
+  orderNumber?: number
   customerName: string
   customerPhone: string
   customerEmail?: string
@@ -119,6 +121,7 @@ export interface ProductCost {
 
 export interface OrderTrackingInfo {
   orderCode: string
+  orderNumber?: number
   status: OrderStatus
   deliveryZone: string
   itemCount: number

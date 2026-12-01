@@ -9,6 +9,7 @@ import {
   createOfflineOrder,
   uploadMediaFile,
 } from '@/lib/storeService'
+import { formatOrderNumber } from '@/lib/orderNumber'
 import { formatNaira } from '@/lib/defaults'
 import { useCart } from '@/context/CartContext'
 import { findVariant, hasVariants, variantLabel, variantPrice } from '@/lib/variants'
@@ -36,7 +37,9 @@ interface LineItemDraft {
 
 const OFFLINE_SOURCES = [
   'In person / Walk-in',
-  'WhatsApp / DM',
+  'WhatsApp',
+  'Instagram',
+  'TikTok',
   'Pop-up / Market',
   'Phone / Referral',
   'Other',
@@ -282,7 +285,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
       onClose()
       onCreated?.(created)
       showToast(
-        `Offline record ${created.orderCode} saved${
+        `Offline record ${created.orderNumber ? `${formatOrderNumber(created.orderNumber)} · ` : ''}${created.orderCode} saved${
           hasCatalogItems && deductStock ? ' and stock updated' : ''
         }!`
       )

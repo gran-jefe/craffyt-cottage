@@ -11,6 +11,7 @@ import {
   orderBy,
   writeBatch,
   runTransaction,
+  type Transaction,
 } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import type { User } from 'firebase/auth'
@@ -60,6 +61,93 @@ function writeDemo<T>(key: string, value: T): void {
   } catch {
     // Ignore storage quota errors in private mode
   }
+}
+
+export { formatOrderNumber } from '@/lib/orderNumber'
+
+const ORDER_COUNTER = ['counters', 'orders'] as const
+
+/**
+ * Saves an order and its tracking mirror, taking the next order number from counters/orders in
+ * the same transaction. `extra` runs inside it too (e.g. stock moves). If the counter doesn't
+ * exist yet, the order is saved unnumbered and the admin's backfill numbers it later.
+ */
+async function saveNumberedOrder<T extends { orderCode: string }>(
+  orderDoc: T,
+  trackingDoc: OrderTrackingInfo,
+  /** Does its reads, then returns the writes to apply (reads must come before writes). */
+  extra?: (tx: Transaction) => Promise<() => void>
+): Promise<{ id: string; orderNumber?: number }> {
+  const firestore = db!
+  const orderRef = doc(collection(firestore, 'orders'))
+  const counterRef = doc(firestore, ...ORDER_COUNTER)
+  return runTransaction(firestore, async (tx) => {
+    const counter = await tx.get(counterRef).catch(() => null)
+    const last = counter?.exists() ? Number(counter.data().last) || 0 : null
+    const applyExtra = extra ? await extra(tx) : undefined
+    applyExtra?.()
+    if (last === null) {
+      tx.set(orderRef, orderDoc)
+      tx.set(doc(firestore, 'orderTracking', orderDoc.orderCode), trackingDoc)
+      return { id: orderRef.id }
+    }
+    const orderNumber = last + 1
+    tx.set(orderRef, { ...orderDoc, orderNumber })
+    tx.set(doc(firestore, 'orderTracking', orderDoc.orderCode), { ...trackingDoc, orderNumber })
+    tx.set(counterRef, { last: orderNumber, lastOrderId: orderRef.id })
+    return { id: orderRef.id, orderNumber }
+  })
+}
+
+/** Next number for the demo (no Firebase) store. */
+function nextDemoOrderNumber(orders: Order[]): number {
+  return orders.reduce((max, o) => Math.max(max, o.orderNumber ?? 0), 0) + 1
+}
+
+/**
+ * Numbers every order that doesn't have one yet, oldest first, and moves the counter on.
+ * Admin only; safe to call on every load (does nothing once all orders are numbered).
+ * Returns the orders with their numbers filled in.
+ */
+export async function backfillOrderNumbers(orders: Order[]): Promise<Order[]> {
+  const missing = orders.filter((o) => !o.orderNumber).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  if (missing.length === 0) return orders
+  const assigned = new Map<string, number>()
+
+  if (isFirebaseConfigured && db) {
+    const firestore = db
+    const counterRef = doc(firestore, ...ORDER_COUNTER)
+    // Batches of 150 orders (each order = 2 writes) keep well under Firestore's 500-write limit.
+    for (let i = 0; i < missing.length; i += 150) {
+      const chunk = missing.slice(i, i + 150)
+      await runTransaction(firestore, async (tx) => {
+        const counter = await tx.get(counterRef)
+        let last = counter.exists() ? Number(counter.data().last) || 0 : 0
+        if (!counter.exists()) {
+          // First run: start after any number already handed out (there shouldn't be any).
+          last = orders.reduce((max, o) => Math.max(max, o.orderNumber ?? 0), 0)
+        }
+        let lastId = counter.exists() ? String(counter.data().lastOrderId ?? '') : ''
+        for (const o of chunk) {
+          last += 1
+          lastId = o.id
+          assigned.set(o.id, last)
+          // Only the private order: an old tracking mirror may be missing, which would sink the batch.
+          tx.update(doc(firestore, 'orders', o.id), { orderNumber: last })
+        }
+        tx.set(counterRef, { last, lastOrderId: lastId })
+      })
+    }
+  } else {
+    let last = nextDemoOrderNumber(orders) - 1
+    for (const o of missing) assigned.set(o.id, ++last)
+    const rows = readDemo<Order[]>(DEMO_KEYS.orders, [])
+    writeDemo(
+      DEMO_KEYS.orders,
+      rows.map((o) => (assigned.has(o.id) ? { ...o, orderNumber: assigned.get(o.id) } : o))
+    )
+  }
+  return orders.map((o) => (assigned.has(o.id) ? { ...o, orderNumber: assigned.get(o.id) } : o))
 }
 
 function generateOrderCode(): string {
@@ -405,16 +493,12 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   }
 
   if (isFirebaseConfigured && db) {
-    const batch = writeBatch(db)
-    const orderRef = doc(collection(db, 'orders'))
-    batch.set(orderRef, orderDoc)
-    batch.set(doc(db, 'orderTracking', orderCode), trackingDoc)
-    await batch.commit()
-    return { id: orderRef.id, ...orderDoc }
+    const { id, orderNumber } = await saveNumberedOrder(orderDoc, trackingDoc)
+    return { id, ...orderDoc, ...(orderNumber ? { orderNumber } : {}) }
   }
 
   const orders = readDemo<Order[]>(DEMO_KEYS.orders, [])
-  const saved: Order = { id: `ord-${Date.now()}`, ...orderDoc }
+  const saved: Order = { id: `ord-${Date.now()}`, ...orderDoc, orderNumber: nextDemoOrderNumber(orders) }
   writeDemo(DEMO_KEYS.orders, [saved, ...orders])
   return saved
 }
@@ -489,25 +573,26 @@ export async function createOfflineOrder(input: CreateOfflineOrderInput): Promis
   const moves = input.deductStock ? movesByProduct(stockHeldByOrder(input.items), -1) : new Map<string, Map<string, number>>()
 
   if (isFirebaseConfigured && db) {
-    const batch = writeBatch(db)
-    const orderRef = doc(collection(db, 'orders'))
-    batch.set(orderRef, orderDoc)
-    batch.set(doc(db, 'orderTracking', orderCode), trackingDoc)
-
-    for (const [productId, productMoves] of moves) {
-      const prodRef = doc(db, 'products', productId)
-      const prodSnap = await getDoc(prodRef)
-      if (prodSnap.exists()) {
-        batch.update(prodRef, { ...applyStockMoves(prodSnap.data() as Product, productMoves), updatedAt: now })
+    const firestore = db
+    const { id, orderNumber } = await saveNumberedOrder(orderDoc, trackingDoc, async (tx) => {
+      // Read every product first, then write: transactions need all reads before any write.
+      const snaps = await Promise.all(
+        [...moves.keys()].map(async (productId) => {
+          const ref = doc(firestore, 'products', productId)
+          return { ref, snap: await tx.get(ref), productMoves: moves.get(productId)! }
+        })
+      )
+      return () => {
+        for (const { ref, snap, productMoves } of snaps) {
+          if (snap.exists()) tx.update(ref, { ...applyStockMoves(snap.data() as Product, productMoves), updatedAt: now })
+        }
       }
-    }
-
-    await batch.commit()
-    return { id: orderRef.id, ...orderDoc }
+    })
+    return { id, ...orderDoc, ...(orderNumber ? { orderNumber } : {}) }
   }
 
   const orders = readDemo<Order[]>(DEMO_KEYS.orders, [])
-  const saved: Order = { id: `ord-${Date.now()}`, ...orderDoc }
+  const saved: Order = { id: `ord-${Date.now()}`, ...orderDoc, orderNumber: nextDemoOrderNumber(orders) }
   const nextOrders = [saved, ...orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   writeDemo(DEMO_KEYS.orders, nextOrders)
 
@@ -783,6 +868,7 @@ export async function lookupOrderTracking(orderCode: string): Promise<OrderTrack
   if (!found) return null
   return {
     orderCode: found.orderCode,
+    orderNumber: found.orderNumber,
     status: found.status,
     deliveryZone: found.deliveryZone,
     itemCount: found.items.reduce((s, i) => s + i.quantity, 0),

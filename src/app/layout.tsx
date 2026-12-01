@@ -3,6 +3,7 @@ import { Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google'
 import { CartProvider } from '@/context/CartContext'
 import { CartDrawer } from '@/components/CartDrawer'
 import { ServiceWorkerRegistrar } from '@/components/ServiceWorkerRegistrar'
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '@/lib/site'
 import './globals.css'
 
 const playfair = Playfair_Display({
@@ -19,12 +20,47 @@ const jakarta = Plus_Jakarta_Sans({
 })
 
 export const metadata: Metadata = {
-  title: 'Crafty Cottage | Hand-Beaded Bags & Accessories',
-  description:
-    'Shop the Prima collection of hand-beaded bags, made in Nigeria. Order online with bank transfer checkout or design a bespoke piece in your colours.',
-  applicationName: 'Crafty Cottage',
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: 'Crafty Cottage | Hand-Beaded Bags & Accessories',
+    template: '%s | Crafty Cottage',
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: [
+    'hand-beaded bags',
+    'beaded bags Nigeria',
+    'handmade bags Lagos',
+    'Prima collection',
+    'bespoke beaded bag',
+    'Nigerian accessories',
+  ],
+  authors: [{ name: SITE_NAME }],
+  creator: SITE_NAME,
+  category: 'shopping',
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    siteName: SITE_NAME,
+    locale: 'en_NG',
+    url: '/',
+    title: 'Crafty Cottage | Hand-Beaded Bags & Accessories',
+    description: SITE_DESCRIPTION,
+    images: [{ url: '/images/hero-pearl-bag.jpg', width: 1600, height: 1333, alt: 'Hand-beaded pearl bag by Crafty Cottage' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Crafty Cottage | Hand-Beaded Bags & Accessories',
+    description: SITE_DESCRIPTION,
+    images: ['/images/hero-pearl-bag.jpg'],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1 },
+  },
   // iPhone "Add to Home Screen": opens full-screen with the brand name and icon.
-  appleWebApp: { capable: true, title: 'Crafty Cottage', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: 'default' },
   icons: { apple: '/icons/apple-touch-icon.png' },
   formatDetection: { telephone: false },
 }

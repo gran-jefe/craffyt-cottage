@@ -23,6 +23,7 @@ import {
   stockHeldByOrder,
   updateOrderStatus,
 } from '@/lib/storeService'
+import { formatOrderNumber } from '@/lib/orderNumber'
 import { formatNaira } from '@/lib/defaults'
 import { findVariant, variantPrice } from '@/lib/variants'
 import { useCart } from '@/context/CartContext'
@@ -612,6 +613,11 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F4EFE6] pb-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {order.orderNumber ? (
+                        <span className="font-extrabold text-base text-[#0F1F1D] tabular-nums" title="Order number">
+                          {formatOrderNumber(order.orderNumber)}
+                        </span>
+                      ) : null}
                       <span className="font-extrabold text-base text-[#0B3D3A] tracking-wide">
                         {order.orderCode}
                       </span>
