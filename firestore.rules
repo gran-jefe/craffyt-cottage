@@ -30,6 +30,9 @@ service cloud.firestore {
     // Collection: expenses (Private — Admin only)
     // Document ID: {expenseId}
     //
+    // Collection: counters
+    // Document ID: 'orders' ({ last, lastOrderId }: the running order number)
+    //
     // Collection: settings
     // Document ID: {settingId} ('store' is publicly readable via get only)
     //
@@ -169,13 +172,27 @@ service cloud.firestore {
         isValidTimestampOrString(data.updatedAt);
     }
 
-    function isValidOrderCreate(data) {
+    function orderCounterPath() {
+      return /databases/$(database)/documents/counters/orders;
+    }
+
+    // An order may carry a number only if the counter moves to exactly that number, pointing at
+    // this order, in the same write. So numbers can't be skipped, reused or made up.
+    function hasValidOrderNumber(data, orderId) {
+      return !('orderNumber' in data) || (
+        data.orderNumber is int && data.orderNumber >= 1 &&
+        getAfter(orderCounterPath()).data.last == data.orderNumber &&
+        getAfter(orderCounterPath()).data.lastOrderId == orderId
+      );
+    }
+
+    function isValidOrderCreate(data, orderId) {
       let allowedKeys = [
         'orderCode', 'customerName', 'customerPhone', 'customerEmail',
         'deliveryZone', 'deliveryFee', 'address', 'notes',
         'items', 'subtotal', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
-        'itemCosts', 'createdAt', 'updatedAt'
+        'itemCosts', 'orderNumber', 'createdAt', 'updatedAt'
       ];
       let isOffline = 'channel' in data && data.channel == 'offline';
       let isGuestValid = !isOffline &&
@@ -187,7 +204,7 @@ service cloud.firestore {
       let isAdminValid = isAdmin() &&
         isValidOrderStatus(data.status) &&
         isValidOrderCore(data, isOffline);
-      return data.keys().hasOnly(allowedKeys) && (isGuestValid || isAdminValid);
+      return data.keys().hasOnly(allowedKeys) && hasValidOrderNumber(data, orderId) && (isGuestValid || isAdminValid);
     }
 
     function isValidOrderUpdate(data, existing) {
@@ -196,7 +213,7 @@ service cloud.firestore {
         'deliveryZone', 'deliveryFee', 'address', 'notes',
         'items', 'subtotal', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
-        'stockRestored', 'dispatchNote', 'itemCosts', 'createdAt', 'updatedAt'
+        'stockRestored', 'dispatchNote', 'itemCosts', 'orderNumber', 'createdAt', 'updatedAt'
       ];
       let isOffline = 'channel' in existing && existing.channel == 'offline';
       // stockDeducted / stockRestored track whether this order holds stock, so cancelling can
@@ -204,8 +221,11 @@ service cloud.firestore {
       return data.keys().hasOnly(allowedKeys) &&
         isValidOrderCore(data, isOffline) &&
         data.diff(existing).affectedKeys().hasOnly([
-          'status', 'dispatchNote', 'updatedAt', 'stockDeducted', 'stockRestored', 'itemCosts'
+          'status', 'dispatchNote', 'updatedAt', 'stockDeducted', 'stockRestored', 'itemCosts', 'orderNumber'
         ]) &&
+        // A number is given once (admin backfill of older orders) and never changed after.
+        (!('orderNumber' in existing) || data.orderNumber == existing.orderNumber) &&
+        (!('orderNumber' in data) || (data.orderNumber is int && data.orderNumber >= 1)) &&
         (!('itemCosts' in data) || (data.itemCosts is list && data.itemCosts.size() == data.items.size())) &&
         isValidOrderStatus(data.status) &&
         validOptionalString(data, 'dispatchNote', 500) &&
@@ -215,7 +235,7 @@ service cloud.firestore {
 
     function isValidOrderTracking(data, docOrderCode) {
       let allowedKeys = [
-        'orderCode', 'status', 'deliveryZone', 'itemCount',
+        'orderCode', 'orderNumber', 'status', 'deliveryZone', 'itemCount',
         'total', 'dispatchNote', 'updatedAt'
       ];
       let requiredKeys = [
@@ -226,6 +246,7 @@ service cloud.firestore {
         data.keys().hasAll(requiredKeys) &&
         validString(data.orderCode, 3, 40) &&
         data.orderCode == docOrderCode &&
+        (!('orderNumber' in data) || (data.orderNumber is int && data.orderNumber >= 1)) &&
         isValidOrderStatus(data.status) &&
         validString(data.deliveryZone, 1, 100) &&
         data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 10000 &&
@@ -308,7 +329,7 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow create: if isValidOrderCreate(request.resource.data);
+      allow create: if isValidOrderCreate(request.resource.data, orderId);
       allow get, list: if isAdmin();
       allow update: if isAdmin() && isValidOrderUpdate(request.resource.data, resource.data);
       allow delete: if isAdmin();
@@ -352,6 +373,30 @@ service cloud.firestore {
         isValidExpense(request.resource.data) &&
         request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isAdmin();
+    }
+
+    match /counters/{counterId} {
+      // Readable so checkout can take the next number; it only reveals how many orders exist.
+      allow get: if counterId == 'orders';
+      allow list, delete: if false;
+      // Admin: set up or fix the counter (backfill of older orders).
+      allow create: if isAdmin() && counterId == 'orders' &&
+        request.resource.data.keys().hasOnly(['last', 'lastOrderId']) &&
+        request.resource.data.last is int && request.resource.data.last >= 0 &&
+        request.resource.data.lastOrderId is string;
+      // Anyone placing an order: up by exactly one, and only alongside that order carrying the number.
+      allow update: if counterId == 'orders' &&
+        request.resource.data.keys().hasOnly(['last', 'lastOrderId']) &&
+        request.resource.data.last is int &&
+        request.resource.data.lastOrderId is string &&
+        (
+          (isAdmin() && request.resource.data.last >= resource.data.last) ||
+          (
+            request.resource.data.last == resource.data.last + 1 &&
+            existsAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)) &&
+            getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)).data.orderNumber == request.resource.data.last
+          )
+        );
     }
 
     match /settings/{settingId} {

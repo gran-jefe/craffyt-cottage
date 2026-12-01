@@ -6,6 +6,7 @@ import { Search, Package, CheckCircle2, Truck, Clock, XCircle, Loader2, MessageC
 import { SiteHeader } from '@/components/SiteHeader'
 import { SiteFooter } from '@/components/SiteFooter'
 import { fetchStoreSettings, lookupOrderTracking } from '@/lib/storeService'
+import { formatOrderNumber } from '@/lib/orderNumber'
 import { DEFAULT_STORE_SETTINGS, formatNaira } from '@/lib/defaults'
 import type { OrderStatus, OrderTrackingInfo } from '@/types/store'
 
@@ -171,6 +172,9 @@ function TrackContent() {
               <strong className="text-2xl font-extrabold text-[#0B3D3A] tracking-wider">
                 {result.orderCode}
               </strong>
+              {result.orderNumber ? (
+                <span className="block text-sm text-[#3F4F4C] tabular-nums">Order {formatOrderNumber(result.orderNumber)}</span>
+              ) : null}
             </div>
             <div className="sm:text-right">
               <span className="text-xs text-[#3F4F4C] block">

@@ -31,6 +31,7 @@ import {
   formatFileSize,
   uploadMediaFile,
 } from '@/lib/storeService'
+import { formatOrderNumber } from '@/lib/orderNumber'
 import type { DeliveryZone, Order, StoreSettings } from '@/types/store'
 import { DEFAULT_COUNTRY, parsePhoneForCountry } from '@/lib/phone'
 import { PhoneField } from '@/components/PhoneField'
@@ -301,6 +302,11 @@ export default function CheckoutPage() {
                 <div className="text-2xl sm:text-3xl font-extrabold tracking-wider text-[#0B3D3A] tabular-nums">
                   {completedOrder.orderCode}
                 </div>
+                {completedOrder.orderNumber ? (
+                  <p className="text-sm font-semibold text-[#0F1F1D] tabular-nums">
+                    Order {formatOrderNumber(completedOrder.orderNumber)}
+                  </p>
+                ) : null}
                 <p className="text-xs text-[#3F4F4C]">
                   Total amount: <strong>{formatNaira(completedOrder.total)}</strong> ·{' '}
                   {completedOrder.deliveryZone}

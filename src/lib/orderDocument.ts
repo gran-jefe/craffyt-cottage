@@ -1,4 +1,5 @@
 import type { Order, PaymentMethod, StoreSettings } from '@/types/store'
+import { formatOrderNumber } from '@/lib/orderNumber'
 import { formatPhone } from '@/lib/phone'
 
 /**
@@ -154,7 +155,7 @@ export async function buildOrderPdf(kind: OrderDocKind, order: Order, settings: 
   label(`${docTitle(kind)} number`, M, y)
   value(docNumber(kind, order), M, y + 5, true)
   label('Order reference', M, y + 13)
-  value(order.orderCode, M, y + 18)
+  value(order.orderNumber ? `${order.orderCode}  (Order ${formatOrderNumber(order.orderNumber)})` : order.orderCode, M, y + 18)
   label('Order date', M, y + 26)
   value(dateText(order.createdAt), M, y + 31)
   label(paid ? 'Receipt date' : 'Invoice date', M, y + 39)

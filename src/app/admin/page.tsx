@@ -22,6 +22,7 @@ import {
   fetchCatalog,
   fetchExpenses,
   fetchProductCosts,
+  backfillOrderNumbers,
   fetchOrders,
   fetchProducts,
   fetchStoreSettings,
@@ -181,6 +182,10 @@ function AdminPortal() {
       if (exp.ok) setExpenses(exp.rows)
       setProducts(prods)
       setOrders(ords)
+      // Give older orders their running number (oldest = #00001). Quiet if it can't run now.
+      if (ords.some((o) => !o.orderNumber)) {
+        backfillOrderNumbers(ords).then(setOrders, (err) => console.error('Order numbering', err))
+      }
       setBespoke(bsp)
       setSettings(cfg)
     } catch (err) {
