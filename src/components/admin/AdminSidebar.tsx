@@ -15,6 +15,7 @@ import {
   Receipt,
   Settings,
   Sparkles,
+  Tag,
   Wallet,
   X,
 } from 'lucide-react'
@@ -25,6 +26,7 @@ export type AdminSection =
   | 'overview'
   | 'inventory'
   | 'catalog'
+  | 'discounts'
   | 'orders'
   | 'expenses'
   | 'reports'
@@ -47,6 +49,7 @@ const NAV_GROUPS: { heading: string | null; items: SectionDef[] }[] = [
       { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
       { id: 'inventory', label: 'Inventory', icon: Package },
       { id: 'catalog', label: 'Catalogue', icon: FolderTree },
+      { id: 'discounts', label: 'Discounts', icon: Tag },
       { id: 'bespoke', label: 'Custom requests', icon: Sparkles },
     ],
   },

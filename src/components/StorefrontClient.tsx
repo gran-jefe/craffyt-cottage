@@ -30,7 +30,9 @@ import {
 import { useCart } from '@/context/CartContext'
 import { DEFAULT_COUNTRY, parsePhoneForCountry } from '@/lib/phone'
 import { PhoneField } from '@/components/PhoneField'
-import { hasVariants, priceRange, uniqueOptions } from '@/lib/variants'
+import { hasVariants, uniqueOptions } from '@/lib/variants'
+import { discountLabel, isOnSale, salePriceRange } from '@/lib/discounts'
+import { PriceTag } from '@/components/PriceTag'
 import { ProductOptionsDialog } from '@/components/ProductOptionsDialog'
 import { categoryOf, collectionName, collectionOf, sizeLabelFor } from '@/lib/catalog'
 import { useCatalog } from '@/lib/useCatalog'
@@ -60,6 +62,7 @@ const SORT_LABELS: Record<SortKey, string> = {
 }
 
 /** How many cards render at first, and how many more each "Show more" adds. */
+const OTHER_ID = 'other'
 const PAGE_SIZE = 24
 
 function sortProducts(list: Product[], sort: SortKey): Product[] {
@@ -67,9 +70,9 @@ function sortProducts(list: Product[], sort: SortKey): Product[] {
   const sorted = [...list].sort((a, b) => {
     switch (sort) {
       case 'price_asc':
-        return priceRange(a).min - priceRange(b).min || a.name.localeCompare(b.name)
+        return salePriceRange(a).min - salePriceRange(b).min || a.name.localeCompare(b.name)
       case 'price_desc':
-        return priceRange(b).min - priceRange(a).min || a.name.localeCompare(b.name)
+        return salePriceRange(b).min - salePriceRange(a).min || a.name.localeCompare(b.name)
       case 'name':
         return a.name.localeCompare(b.name)
       case 'newest':
@@ -218,6 +221,9 @@ export function StorefrontClient() {
   // Bespoke studio form
   const [shapeId, setShapeId] = useState(BESPOKE_SHAPES[0].id)
   const [beadId, setBeadId] = useState(BESPOKE_BEADS[0].id)
+  // "Other" lets the customer describe a shape or bead that isn't in the lists.
+  const [customShape, setCustomShape] = useState('')
+  const [customBead, setCustomBead] = useState('')
   const [customerName, setCustomerName] = useState('')
   const [customerPhone, setCustomerPhone] = useState('')
   const [bespokeCountry, setBespokeCountry] = useState(DEFAULT_COUNTRY)
@@ -225,7 +231,7 @@ export function StorefrontClient() {
   const [bespokeSubmitting, setBespokeSubmitting] = useState(false)
   const [bespokeSubmitted, setBespokeSubmitted] = useState(false)
   const [bespokeError, setBespokeError] = useState('')
-  const [fieldErrors, setFieldErrors] = useState<{ name?: string; phone?: string }>({})
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; phone?: string; shape?: string; bead?: string }>({})
 
   useEffect(() => {
     let active = true
@@ -399,18 +405,39 @@ export function StorefrontClient() {
     scrollToShop()
   }
 
-  const selectedShape = BESPOKE_SHAPES.find((s) => s.id === shapeId) || BESPOKE_SHAPES[0]
-  const selectedBead = BESPOKE_BEADS.find((b) => b.id === beadId) || BESPOKE_BEADS[0]
-  const bespokeTotal = selectedShape.price + selectedBead.extra
+  const isCustomShape = shapeId === OTHER_ID
+  const isCustomBead = beadId === OTHER_ID
+  const listedShape = BESPOKE_SHAPES.find((s) => s.id === shapeId)
+  const listedBead = BESPOKE_BEADS.find((b) => b.id === beadId)
+  const selectedShape = {
+    name: isCustomShape ? customShape.trim() || 'Your own shape' : (listedShape || BESPOKE_SHAPES[0]).name,
+    price: isCustomShape ? 0 : (listedShape || BESPOKE_SHAPES[0]).price,
+  }
+  const selectedBead = {
+    name: isCustomBead ? customBead.trim() || 'Your own bead finish' : (listedBead || BESPOKE_BEADS[0]).name,
+    extra: isCustomBead ? 0 : (listedBead || BESPOKE_BEADS[0]).extra,
+  }
+  // A custom shape has no list price, so the studio quotes it after review (stored as 0).
+  const bespokeTotal = isCustomShape ? 0 : selectedShape.price + selectedBead.extra
+  const estimateLabel = isCustomShape
+    ? 'Quoted after review'
+    : isCustomBead
+      ? `From ${formatNaira(bespokeTotal)}`
+      : formatNaira(bespokeTotal)
+  const validateCustom = (v: string, what: string) =>
+    v.trim().length < 3 ? `Describe the ${what} you have in mind.` : undefined
 
   async function handleBespokeSubmit(e: React.FormEvent) {
     e.preventDefault()
     setBespokeError('')
     const nameErr = validateName(customerName)
     const phoneErr = validatePhone(customerPhone, bespokeCountry)
-    setFieldErrors({ name: nameErr, phone: phoneErr })
-    if (nameErr || phoneErr) {
-      document.getElementById(nameErr ? 'bespoke-name' : 'bespoke-phone')?.focus()
+    const shapeErr = isCustomShape ? validateCustom(customShape, 'shape') : undefined
+    const beadErr = isCustomBead ? validateCustom(customBead, 'bead finish') : undefined
+    setFieldErrors({ name: nameErr, phone: phoneErr, shape: shapeErr, bead: beadErr })
+    if (shapeErr || beadErr || nameErr || phoneErr) {
+      const first = shapeErr ? 'bespoke-custom-shape' : beadErr ? 'bespoke-custom-bead' : nameErr ? 'bespoke-name' : 'bespoke-phone'
+      document.getElementById(first)?.focus()
       return
     }
 
@@ -435,7 +462,7 @@ export function StorefrontClient() {
   }
 
   const whatsappSpecUrl = `https://wa.me/${settings.whatsappNumber}?text=${encodeURIComponent(
-    `Hello Crafty Cottage, I'd like to discuss a custom ${selectedShape.name} in ${selectedBead.name} (Est. ${formatNaira(bespokeTotal)}). ${notes}`
+    `Hello Crafty Cottage, I'd like to discuss a custom ${selectedShape.name} in ${selectedBead.name} (Est. ${estimateLabel}). ${notes}`
   )}`
 
   const optionBase =
@@ -451,7 +478,8 @@ export function StorefrontClient() {
     const withOptions = hasVariants(product)
     // For options, "only N left" would mislead: N is spread across colours and sizes.
     const lowStock = !withOptions && product.stock > 0 && product.stock <= 2
-    const range = priceRange(product)
+    const range = salePriceRange(product)
+    const onSale = isOnSale(product)
     const summary = optionsSummary(product)
 
     return (
@@ -474,6 +502,11 @@ export function StorefrontClient() {
                 {product.tag}
               </span>
             )}
+            {onSale && !soldOut && product.discount && (
+              <span className="absolute top-2 right-2 sm:top-3 sm:right-3 bg-[#B42318] text-white text-xs font-semibold px-2 py-1 rounded-md">
+                {discountLabel(product.discount, formatNaira)}
+              </span>
+            )}
             {soldOut && (
               <span className="absolute inset-x-0 bottom-0 bg-[#0F1F1D]/85 text-white text-xs font-semibold uppercase tracking-[0.14em] text-center py-2">
                 Sold out
@@ -489,8 +522,12 @@ export function StorefrontClient() {
               {product.name}
             </h3>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-              <p className="text-sm sm:text-[15px] font-semibold text-[#0B3D3A] tabular-nums">
-                {range.min !== range.max ? `From ${formatNaira(range.min)}` : formatNaira(range.min)}
+              <p className="text-sm sm:text-[15px] font-semibold text-[#0B3D3A]">
+                <PriceTag
+                  price={range.min}
+                  listPrice={onSale ? range.listMin : undefined}
+                  prefix={range.min !== range.max ? 'From ' : ''}
+                />
               </p>
               {lowStock && (
                 <p className="text-xs font-medium text-[#8A6A12]">Only {product.stock} left</p>
@@ -1065,7 +1102,50 @@ export function StorefrontClient() {
                       </button>
                     )
                   })}
+                  <button
+                    type="button"
+                    aria-pressed={shapeId === OTHER_ID}
+                    onClick={() => setShapeId(OTHER_ID)}
+                    className={`${optionBase} justify-between ${optionState(shapeId === OTHER_ID)}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-white leading-snug">Other shape</span>
+                      <span className="block text-xs text-[#CFC6B2] mt-0.5">Describe your own</span>
+                    </span>
+                    {shapeId === OTHER_ID && <Check className="w-4 h-4 text-[#E6C975] shrink-0" aria-hidden="true" />}
+                  </button>
                 </div>
+                {shapeId === OTHER_ID && (
+                  <div className="mt-3">
+                    <label htmlFor="bespoke-custom-shape" className="block text-xs font-medium text-[#CFC6B2] mb-1.5">
+                      Describe the shape you want *
+                    </label>
+                    <input
+                      id="bespoke-custom-shape"
+                      type="text"
+                      maxLength={120}
+                      autoFocus
+                      value={customShape}
+                      onChange={(e) => {
+                        setCustomShape(e.target.value)
+                        if (fieldErrors.shape)
+                          setFieldErrors((f) => ({ ...f, shape: validateCustom(e.target.value, 'shape') }))
+                      }}
+                      aria-invalid={Boolean(fieldErrors.shape)}
+                      aria-describedby={fieldErrors.shape ? 'bespoke-custom-shape-error' : undefined}
+                      placeholder="e.g. Round clutch with a short handle"
+                      className={`w-full min-h-[44px] px-3.5 rounded-xl bg-[#04201F] border text-base sm:text-sm text-white placeholder:text-[#93AFAA] ${
+                        fieldErrors.shape ? 'border-[#FCA5A5]' : 'border-[#5F918A]'
+                      }`}
+                    />
+                    {fieldErrors.shape && (
+                      <p id="bespoke-custom-shape-error" className="mt-1.5 flex items-center gap-1.5 text-xs text-[#FCA5A5]">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {fieldErrors.shape}
+                      </p>
+                    )}
+                  </div>
+                )}
               </fieldset>
 
               <fieldset>
@@ -1101,7 +1181,50 @@ export function StorefrontClient() {
                       </button>
                     )
                   })}
+                  <button
+                    type="button"
+                    aria-pressed={beadId === OTHER_ID}
+                    onClick={() => setBeadId(OTHER_ID)}
+                    className={`${optionBase} justify-between ${optionState(beadId === OTHER_ID)}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-white leading-snug">Other bead finish</span>
+                      <span className="block text-xs text-[#CFC6B2] mt-0.5">Describe your own</span>
+                    </span>
+                    {beadId === OTHER_ID && <Check className="w-4 h-4 text-[#E6C975] shrink-0" aria-hidden="true" />}
+                  </button>
                 </div>
+                {beadId === OTHER_ID && (
+                  <div className="mt-3">
+                    <label htmlFor="bespoke-custom-bead" className="block text-xs font-medium text-[#CFC6B2] mb-1.5">
+                      Describe the bead finish you want *
+                    </label>
+                    <input
+                      id="bespoke-custom-bead"
+                      type="text"
+                      maxLength={120}
+                      autoFocus
+                      value={customBead}
+                      onChange={(e) => {
+                        setCustomBead(e.target.value)
+                        if (fieldErrors.bead)
+                          setFieldErrors((f) => ({ ...f, bead: validateCustom(e.target.value, 'bead finish') }))
+                      }}
+                      aria-invalid={Boolean(fieldErrors.bead)}
+                      aria-describedby={fieldErrors.bead ? 'bespoke-custom-bead-error' : undefined}
+                      placeholder="e.g. Silver and baby-blue crystal"
+                      className={`w-full min-h-[44px] px-3.5 rounded-xl bg-[#04201F] border text-base sm:text-sm text-white placeholder:text-[#93AFAA] ${
+                        fieldErrors.bead ? 'border-[#FCA5A5]' : 'border-[#5F918A]'
+                      }`}
+                    />
+                    {fieldErrors.bead && (
+                      <p id="bespoke-custom-bead-error" className="mt-1.5 flex items-center gap-1.5 text-xs text-[#FCA5A5]">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {fieldErrors.bead}
+                      </p>
+                    )}
+                  </div>
+                )}
               </fieldset>
 
               <fieldset className="space-y-4">
@@ -1184,7 +1307,7 @@ export function StorefrontClient() {
                   {selectedShape.name}, {selectedBead.name}
                 </span>
                 <span className="font-serif-display text-2xl text-[#E6C975] tabular-nums shrink-0">
-                  {formatNaira(bespokeTotal)}
+                  {estimateLabel}
                 </span>
               </div>
 
@@ -1262,8 +1385,10 @@ export function StorefrontClient() {
 
               <div className="mt-6 pt-6 border-t border-[#1F5550]">
                 <span className="text-xs text-[#CFC6B2] block">Estimated price</span>
-                <span className="mt-1 block font-serif-display text-4xl text-[#E6C975] tabular-nums">
-                  {formatNaira(bespokeTotal)}
+                <span
+                  className={`mt-1 block font-serif-display text-[#E6C975] tabular-nums ${isCustomShape ? 'text-2xl' : 'text-4xl'}`}
+                >
+                  {estimateLabel}
                 </span>
                 <p className="mt-2 text-xs text-[#CFC6B2] leading-relaxed">
                   We confirm the final shade and timeline once we review your request.

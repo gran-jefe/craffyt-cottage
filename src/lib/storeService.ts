@@ -22,6 +22,7 @@ import type {
   BespokeRequest,
   BespokeStatus,
   Catalog,
+  Coupon,
   Expense,
   Order,
   OrderItem,
@@ -33,6 +34,7 @@ import type {
   StoreSettings,
 } from '@/types/store'
 import { snapshotItemCosts, type CostBook } from './costs'
+import { COUPON_CODE_PATTERN, isUsableDiscount, normalizeCouponCode } from './discounts'
 
 const DEMO_KEYS = {
   products: 'cc_demo_products_v1',
@@ -42,6 +44,7 @@ const DEMO_KEYS = {
   catalog: 'cc_demo_catalog_v1',
   settings: 'cc_demo_settings_v1',
   costs: 'cc_demo_costs_v1',
+  coupons: 'cc_demo_coupons_v1',
 }
 
 function readDemo<T>(key: string, fallback: T): T {
@@ -320,6 +323,9 @@ export async function saveProduct(
   if (variants.length > 0) payload.variants = variants
   if (input.categoryId) payload.categoryId = input.categoryId
   if (input.collectionId) payload.collectionId = input.collectionId
+  if (isUsableDiscount(input.discount)) {
+    payload.discount = { type: input.discount.type, value: Number(input.discount.value) }
+  }
 
   if (isFirebaseConfigured && db) {
     if (input.id) {
@@ -455,6 +461,9 @@ export interface CreateOrderInput {
   notes?: string
   items: OrderItem[]
   subtotal: number
+  /** Naira off from a coupon; 0 or missing when none. */
+  discount?: number
+  couponCode?: string
   total: number
   receiptUrl: string
 }
@@ -480,6 +489,10 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     status: 'pending_verification' as const,
     createdAt: now,
     updatedAt: now,
+    // Only written with a real coupon: Firestore rules check the code and the amount.
+    ...(Number(input.discount) > 0 && input.couponCode
+      ? { discount: Math.round(Number(input.discount)), couponCode: normalizeCouponCode(input.couponCode) }
+      : {}),
   }
 
   const trackingDoc: OrderTrackingInfo = {
@@ -514,6 +527,8 @@ export interface CreateOfflineOrderInput {
   notes?: string
   items: OrderItem[]
   subtotal: number
+  /** Naira taken off the items, e.g. a negotiated price. 0 when none. */
+  discount?: number
   total: number
   paymentMethod: PaymentMethod
   status: Extract<OrderStatus, 'payment_confirmed' | 'processing' | 'dispatched' | 'delivered'>
@@ -554,6 +569,7 @@ export async function createOfflineOrder(input: CreateOfflineOrderInput): Promis
     stockDeducted: Boolean(input.deductStock),
     createdAt,
     updatedAt: now,
+    ...(Number(input.discount) > 0 ? { discount: Math.round(Number(input.discount)) } : {}),
   }
 
   const trackingDoc: OrderTrackingInfo = {
@@ -1036,4 +1052,58 @@ export async function saveStoreSettings(settings: StoreSettings): Promise<void> 
     return
   }
   writeDemo(DEMO_KEYS.settings, settings)
+}
+
+/* ---------- Coupons ---------- */
+/** Looks up one code at checkout. null when no such code exists. */
+export async function fetchCoupon(rawCode: string): Promise<Coupon | null> {
+  const code = normalizeCouponCode(rawCode)
+  if (!COUPON_CODE_PATTERN.test(code)) return null
+  if (isFirebaseConfigured && db) {
+    const snap = await getDoc(doc(db, 'coupons', code))
+    return snap.exists() ? ({ ...(snap.data() as Omit<Coupon, 'code'>), code: snap.id }) : null
+  }
+  return readDemo<Coupon[]>(DEMO_KEYS.coupons, []).find((c) => c.code === code) ?? null
+}
+
+export async function fetchCoupons(): Promise<Coupon[]> {
+  if (isFirebaseConfigured && db) {
+    const snap = await getDocs(collection(db, 'coupons'))
+    return snap.docs
+      .map((d) => ({ ...(d.data() as Omit<Coupon, 'code'>), code: d.id }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+  return readDemo<Coupon[]>(DEMO_KEYS.coupons, [])
+}
+
+export async function saveCoupon(input: Omit<Coupon, 'createdAt' | 'updatedAt'> & { createdAt?: string }): Promise<Coupon> {
+  const now = new Date().toISOString()
+  const code = normalizeCouponCode(input.code)
+  const saved: Coupon = {
+    code,
+    type: input.type,
+    value: Number(input.value),
+    active: Boolean(input.active),
+    minSubtotal: Math.max(0, Number(input.minSubtotal) || 0),
+    ...(input.endsAt ? { endsAt: input.endsAt } : {}),
+    createdAt: input.createdAt || now,
+    updatedAt: now,
+  }
+  if (isFirebaseConfigured && db) {
+    const { code: id, ...data } = saved
+    await setDoc(doc(db, 'coupons', id), data)
+    return saved
+  }
+  const rows = readDemo<Coupon[]>(DEMO_KEYS.coupons, []).filter((c) => c.code !== code)
+  writeDemo(DEMO_KEYS.coupons, [saved, ...rows])
+  return saved
+}
+
+export async function deleteCoupon(rawCode: string): Promise<void> {
+  const code = normalizeCouponCode(rawCode)
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, 'coupons', code))
+    return
+  }
+  writeDemo(DEMO_KEYS.coupons, readDemo<Coupon[]>(DEMO_KEYS.coupons, []).filter((c) => c.code !== code))
 }

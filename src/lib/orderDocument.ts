@@ -79,6 +79,9 @@ export function orderDocMessage(kind: OrderDocKind, order: Order, settings: Stor
       (i) => `${i.quantity} x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ''}: ${ngn(i.price * i.quantity)}`
     ),
   ]
+  if (Number(order.discount) > 0) {
+    lines.push(`Discount${order.couponCode ? ` (${order.couponCode})` : ''}: -${ngn(Number(order.discount))}`)
+  }
   if (order.deliveryFee > 0) lines.push(`Delivery: ${ngn(order.deliveryFee)}`)
   lines.push(`${kind === 'receipt' ? 'Total paid' : 'Amount due'}: ${ngn(order.total)}`)
   if (kind === 'invoice' && settings?.accountNumber) {
@@ -235,6 +238,9 @@ export async function buildOrderPdf(kind: OrderDocKind, order: Order, settings: 
     y = 24
   }
   totalRow('Subtotal', ngn(order.subtotal))
+  if (Number(order.discount) > 0) {
+    totalRow(`Discount${order.couponCode ? ` (${order.couponCode})` : ''}`, `-${ngn(Number(order.discount))}`)
+  }
   totalRow(order.channel === 'offline' ? 'Delivery' : `Delivery (${order.deliveryZone || 'n/a'})`.slice(0, 48), order.deliveryFee > 0 ? ngn(order.deliveryFee) : 'Free')
   doc.setDrawColor(...TEAL)
   doc.setLineWidth(0.4)

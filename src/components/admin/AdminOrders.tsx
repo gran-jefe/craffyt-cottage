@@ -26,6 +26,7 @@ import {
 import { formatOrderNumber } from '@/lib/orderNumber'
 import { formatNaira } from '@/lib/defaults'
 import { findVariant, variantPrice } from '@/lib/variants'
+import { salePriceOf } from '@/lib/discounts'
 import { useCart } from '@/context/CartContext'
 import { OfflineSaleModal } from '@/components/admin/OfflineSaleModal'
 import { OrderDocumentDialog } from '@/components/admin/OrderDocumentDialog'
@@ -155,9 +156,11 @@ function auditOrderTotals(order: Order, products: Product[], zones: DeliveryZone
   if (Math.abs(itemsSum - order.subtotal) >= 1) {
     issues.push(`Items add up to ${formatNaira(itemsSum)}, but the order subtotal says ${formatNaira(order.subtotal)}.`)
   }
-  if (Math.abs(order.subtotal + order.deliveryFee - order.total) >= 1) {
+  const discount = Number(order.discount) || 0
+  const expected = order.subtotal - discount + order.deliveryFee
+  if (Math.abs(expected - order.total) >= 1) {
     issues.push(
-      `Subtotal plus delivery is ${formatNaira(order.subtotal + order.deliveryFee)}, but the order total says ${formatNaira(order.total)}.`
+      `Subtotal${discount ? ' less discount' : ''} plus delivery is ${formatNaira(expected)}, but the order total says ${formatNaira(order.total)}.`
     )
   }
   // The delivery fee comes from the customer's browser too: compare it with the zone they picked.
@@ -182,7 +185,8 @@ function auditOrderTotals(order: Order, products: Product[], zones: DeliveryZone
       issues.push(`${name} (${formatNaira(item.price)}) isn't in your inventory. Check its price before confirming.`)
       continue
     }
-    const listed = variant ? variantPrice(p, variant) : p.price
+    // Today's shop price, including any sale running now.
+    const listed = salePriceOf(p, variant)
     if (item.price < listed) {
       issues.push(`${name} was ordered at ${formatNaira(item.price)}; it is listed at ${formatNaira(listed)} today.`)
     }
@@ -670,6 +674,12 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                       </span>
                     </li>
                   ))}
+                  {Number(order.discount) > 0 && (
+                    <li className="flex justify-between text-[#B42318] pt-1 border-t border-[#E2DACA]/60">
+                      <span>Discount{order.couponCode ? ` (${order.couponCode})` : ''}</span>
+                      <span className="font-semibold tabular-nums">-{formatNaira(Number(order.discount))}</span>
+                    </li>
+                  )}
                   {order.deliveryFee > 0 && (
                     <li className="flex justify-between text-[#3F4F4C] pt-1 border-t border-[#E2DACA]/60">
                       <span>Delivery fee</span>

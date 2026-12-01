@@ -31,7 +31,6 @@ export const metadata: Metadata = {
     'hand-beaded bags',
     'beaded bags Nigeria',
     'handmade bags Lagos',
-    'Prima collection',
     'bespoke beaded bag',
     'Nigerian accessories',
   ],

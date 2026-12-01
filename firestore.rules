@@ -33,6 +33,9 @@ service cloud.firestore {
     // Collection: counters
     // Document ID: 'orders' ({ last, lastOrderId }: the running order number)
     //
+    // Collection: coupons (Checkout codes; get by exact code is public, list is admin-only)
+    // Document ID: {CODE} (upper-case)
+    //
     // Collection: settings
     // Document ID: {settingId} ('store' is publicly readable via get only)
     //
@@ -104,7 +107,7 @@ service cloud.firestore {
       let allowedKeys = [
         'name', 'collection', 'price', 'stock', 'tag',
         'description', 'imageUrl', 'active', 'featured', 'variants', 'categoryId', 'collectionId',
-        'createdAt', 'updatedAt'
+        'discount', 'createdAt', 'updatedAt'
       ];
       let requiredKeys = [
         'name', 'collection', 'price', 'stock', 'imageUrl',
@@ -113,7 +116,7 @@ service cloud.firestore {
       return data.keys().hasOnly(allowedKeys) &&
         data.keys().hasAll(requiredKeys) &&
         validString(data.name, 1, 120) &&
-        validString(data.collection, 1, 60) &&
+        validOptionalString(data, 'collection', 60) &&
         data.price is number && data.price > 0 &&
         data.stock is int && data.stock >= 0 &&
         validOptionalString(data, 'tag', 40) &&
@@ -126,8 +129,50 @@ service cloud.firestore {
         (!('variants' in data) || (data.variants is list && data.variants.size() <= 200)) &&
         validOptionalString(data, 'categoryId', 60) &&
         validOptionalString(data, 'collectionId', 60) &&
+        (!('discount' in data) || isValidDiscount(data.discount)) &&
         isValidTimestampOrString(data.createdAt) &&
         isValidTimestampOrString(data.updatedAt);
+    }
+
+    // A sale on a product: under 100% off, or a positive Naira amount.
+    function isValidDiscount(d) {
+      return d is map &&
+        d.keys().hasOnly(['type', 'value']) &&
+        d.value is number && d.value > 0 &&
+        ((d.type == 'percent' && d.value < 100) || (d.type == 'amount' && d.value < 1000000000));
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasOnly(['type', 'value', 'active', 'minSubtotal', 'endsAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['type', 'value', 'active', 'minSubtotal', 'createdAt', 'updatedAt']) &&
+        isValidDiscount({ 'type': data.type, 'value': data.value }) &&
+        data.active is bool &&
+        data.minSubtotal is number && data.minSubtotal >= 0 &&
+        (!('endsAt' in data) || data.endsAt is number) &&
+        isValidTimestampOrString(data.createdAt) &&
+        isValidTimestampOrString(data.updatedAt);
+    }
+
+    function orderDiscount(data) {
+      return 'discount' in data ? data.discount : 0;
+    }
+
+    // Shoppers may only take money off with a live coupon, and no more than it allows.
+    // (+1 covers rounding to whole Naira.)
+    function isValidGuestDiscount(data) {
+      return !('discount' in data) || (
+        'couponCode' in data &&
+        validString(data.couponCode, 3, 24) &&
+        exists(/databases/$(database)/documents/coupons/$(data.couponCode)) &&
+        isCouponHonoured(get(/databases/$(database)/documents/coupons/$(data.couponCode)).data, data)
+      );
+    }
+
+    function isCouponHonoured(c, data) {
+      return c.active == true &&
+        (!('endsAt' in c) || request.time.toMillis() <= c.endsAt) &&
+        data.subtotal >= c.minSubtotal &&
+        data.discount <= (c.type == 'percent' ? data.subtotal * c.value / 100 : c.value) + 1;
     }
 
     function isValidOnlineContactAndReceipt(data) {
@@ -161,7 +206,9 @@ service cloud.firestore {
         data.items[0] is map &&
         data.subtotal is number && data.subtotal > 0 &&
         data.total is number && data.total > 0 &&
-        math.abs(data.total - (data.subtotal + data.deliveryFee)) < 0.01 &&
+        (!('discount' in data) || (data.discount is number && data.discount > 0 && data.discount <= data.subtotal)) &&
+        validOptionalString(data, 'couponCode', 24) &&
+        math.abs(data.total - (data.subtotal - orderDiscount(data) + data.deliveryFee)) < 0.01 &&
         (!('channel' in data) || data.channel in ['online', 'offline']) &&
         (!('paymentMethod' in data) || data.paymentMethod in ['bank_transfer', 'cash', 'pos', 'other']) &&
         validOptionalString(data, 'offlineSource', 80) &&
@@ -190,7 +237,7 @@ service cloud.firestore {
       let allowedKeys = [
         'orderCode', 'customerName', 'customerPhone', 'customerEmail',
         'deliveryZone', 'deliveryFee', 'address', 'notes',
-        'items', 'subtotal', 'total', 'receiptUrl',
+        'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
         'itemCosts', 'orderNumber', 'createdAt', 'updatedAt'
       ];
@@ -200,6 +247,7 @@ service cloud.firestore {
         !('offlineSource' in data) &&
         (!('stockDeducted' in data) || data.stockDeducted == false) &&
         !('itemCosts' in data) &&
+        isValidGuestDiscount(data) &&
         isValidOrderCore(data, false);
       let isAdminValid = isAdmin() &&
         isValidOrderStatus(data.status) &&
@@ -211,7 +259,7 @@ service cloud.firestore {
       let allowedKeys = [
         'orderCode', 'customerName', 'customerPhone', 'customerEmail',
         'deliveryZone', 'deliveryFee', 'address', 'notes',
-        'items', 'subtotal', 'total', 'receiptUrl',
+        'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
         'stockRestored', 'dispatchNote', 'itemCosts', 'orderNumber', 'createdAt', 'updatedAt'
       ];
@@ -270,7 +318,8 @@ service cloud.firestore {
         validString(data.customerPhone, 5, 30) &&
         validString(data.shape, 1, 80) &&
         validString(data.beadColour, 1, 80) &&
-        data.estimatedPrice is number && data.estimatedPrice > 0 &&
+        // 0 = a custom shape the studio quotes after review.
+        data.estimatedPrice is number && data.estimatedPrice >= 0 &&
         validOptionalString(data, 'notes', 1000) &&
         validString(data.status, 1, 40) &&
         isValidTimestampOrString(data.createdAt);
@@ -356,6 +405,16 @@ service cloud.firestore {
       allow get, list: if isAdmin();
       allow update: if isAdmin() &&
         isValidBespokeRequest(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /coupons/{code} {
+      // Get only: a shopper can check the code they typed, but can't list every code.
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && code.matches('^[A-Z0-9_-]{3,24}$') && isValidCoupon(request.resource.data);
+      allow update: if isAdmin() && isValidCoupon(request.resource.data) &&
         request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isAdmin();
     }

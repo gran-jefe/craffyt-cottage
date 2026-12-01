@@ -24,6 +24,7 @@ import {
 import { formatNaira } from '@/lib/defaults'
 import { useCart } from '@/context/CartContext'
 import { hasVariants, newVariantId, sumStock, variantLabel, variantPrice } from '@/lib/variants'
+import { applyDiscount, discountLabel } from '@/lib/discounts'
 import { categoryOf, collectionName, collectionOf, sizeLabelFor } from '@/lib/catalog'
 import { SizeRangeGenerator, type GeneratedOption } from './SizeRangeGenerator'
 import type { Catalog, Product, ProductVariant } from '@/types/store'
@@ -94,6 +95,9 @@ interface ProductFormState {
   imageUrl: string
   active: boolean
   featured: boolean
+  /** Sale on this piece: none, a percentage off, or a Naira amount off. */
+  saleType: 'none' | 'percent' | 'amount'
+  saleValue: string
 }
 
 const EMPTY_FORM: ProductFormState = {
@@ -111,6 +115,8 @@ const EMPTY_FORM: ProductFormState = {
   featured: false,
   hasOptions: false,
   variants: [],
+  saleType: 'none',
+  saleValue: '',
 }
 
 /** Returns an admin-readable problem with the options, or '' when they can be saved. */
@@ -194,6 +200,8 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       categoryId: categoryOf(p, catalog)?.id ?? '',
       collectionId: collectionOf(p, catalog)?.id ?? '',
       price: String(p.price),
+      saleType: p.discount?.type ?? 'none',
+      saleValue: p.discount ? String(p.discount.value) : '',
       cost: costs.get(p.id)?.cost !== undefined ? String(costs.get(p.id)!.cost) : '',
       stock: String(p.stock),
       tag: p.tag,
@@ -340,9 +348,20 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       setFormError('Choose a category so customers can find this piece.')
       return
     }
-    if (!form.collectionId) {
-      setFormError('Choose a collection for this piece.')
-      return
+    const saleValue = Number(form.saleValue)
+    if (form.saleType !== 'none') {
+      if (!(saleValue > 0)) {
+        setFormError(form.saleType === 'percent' ? 'Enter the sale percentage, above 0.' : 'Enter the Naira amount off, above ₦0.')
+        return
+      }
+      if (form.saleType === 'percent' && saleValue >= 100) {
+        setFormError('A sale percentage must be below 100.')
+        return
+      }
+      if (form.saleType === 'amount' && saleValue >= numPrice) {
+        setFormError(`The amount off must be less than the price (${formatNaira(numPrice)}).`)
+        return
+      }
     }
 
     const variants = form.hasOptions ? toVariants(form.variants) : []
@@ -351,7 +370,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       createdAt: form.createdAt,
       name: form.name,
       // The name is kept alongside the id for older screens and exports.
-      collection: catalog.collections.find((c) => c.id === form.collectionId)?.name ?? 'Prima Collection',
+      collection: catalog.collections.find((c) => c.id === form.collectionId)?.name ?? '',
       categoryId: form.categoryId,
       collectionId: form.collectionId,
       price: numPrice,
@@ -362,6 +381,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       active: form.active,
       featured: form.featured,
       variants,
+      ...(form.saleType !== 'none' ? { discount: { type: form.saleType, value: saleValue } } : {}),
     }
     if (!usesCloudStorage && new Blob([JSON.stringify(input)]).size > MAX_INLINE_PRODUCT_BYTES) {
       setFormError(
@@ -523,6 +543,11 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                       )}{' '}
                       · {collectionName(product, catalog) || 'No collection'} ·{' '}
                       <strong className="text-[#0B3D3A]">{formatNaira(product.price)}</strong>
+                      {product.discount && (
+                        <span className="ml-1.5 text-xs font-bold text-[#B42318]">
+                          On sale: {discountLabel(product.discount, formatNaira)}
+                        </span>
+                      )}
                     </p>
                   </div>
                   <span
@@ -768,7 +793,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                 </div>
                 <div className="sm:col-span-2">
                   <label htmlFor="prod-col" className="block text-xs font-bold mb-1">
-                    Collection *
+                    Collection
                   </label>
                   <select
                     id="prod-col"
@@ -777,7 +802,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     aria-describedby="prod-col-hint"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-[#E2DACA] bg-[#FAF8F4] text-sm"
                   >
-                    {!form.collectionId && <option value="">Choose a collection</option>}
+                    <option value="">None (no collection tag)</option>
                     {catalog.collections.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -785,7 +810,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     ))}
                   </select>
                   <p id="prod-col-hint" className="mt-1 text-xs text-[#3F4F4C]">
-                    Add or rename categories and collections in Catalogue.
+                    Choose None to sell this piece on its own, without a collection label. Add or rename categories and collections in Catalogue.
                   </p>
                 </div>
               </div>
@@ -868,6 +893,63 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                   </>
                 )}
               </p>
+
+              {/* Sale */}
+              <fieldset className="rounded-xl border border-[#E2DACA] p-3.5 space-y-3">
+                <legend className="px-1 text-xs font-bold">Sale price</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="prod-sale-type" className="block text-xs font-bold mb-1">
+                      Discount
+                    </label>
+                    <select
+                      id="prod-sale-type"
+                      value={form.saleType}
+                      onChange={(e) => setForm((f) => ({ ...f, saleType: e.target.value as ProductFormState['saleType'] }))}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-[#E2DACA] bg-[#FAF8F4] text-sm"
+                    >
+                      <option value="none">Not on sale</option>
+                      <option value="percent">Percentage off (%)</option>
+                      <option value="amount">Amount off (₦)</option>
+                    </select>
+                  </div>
+                  {form.saleType !== 'none' && (
+                    <div>
+                      <label htmlFor="prod-sale-value" className="block text-xs font-bold mb-1">
+                        {form.saleType === 'percent' ? 'Percent off *' : 'Naira off *'}
+                      </label>
+                      <input
+                        id="prod-sale-value"
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        max={form.saleType === 'percent' ? 99 : undefined}
+                        value={form.saleValue}
+                        onChange={(e) => setForm((f) => ({ ...f, saleValue: e.target.value }))}
+                        aria-describedby="prod-sale-hint"
+                        placeholder={form.saleType === 'percent' ? '20' : '5000'}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-[#E2DACA] bg-[#FAF8F4] text-sm tabular-nums"
+                      />
+                    </div>
+                  )}
+                </div>
+                <p id="prod-sale-hint" className="text-xs text-[#3F4F4C] leading-relaxed">
+                  {(() => {
+                    const base = Number(form.price)
+                    const v = Number(form.saleValue)
+                    if (form.saleType === 'none') return 'The shop shows the full price crossed out next to the sale price.'
+                    if (!(base > 0) || !(v > 0)) return 'Enter the price and discount to preview what customers pay.'
+                    const d = { type: form.saleType, value: v } as const
+                    return (
+                      <>
+                        Customers pay <strong className="text-[#B42318]">{formatNaira(applyDiscount(base, d))}</strong>{' '}
+                        instead of <s>{formatNaira(base)}</s> ({discountLabel(d, formatNaira)})
+                        {form.hasOptions ? ', and the same discount applies to every option.' : '.'}
+                      </>
+                    )
+                  })()}
+                </p>
+              </fieldset>
 
               {/* Colour & size options */}
               <div className="rounded-xl border border-[#E2DACA] p-3.5 space-y-3">

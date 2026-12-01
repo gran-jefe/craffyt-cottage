@@ -3,7 +3,8 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import type { CartItem, Product, ProductVariant } from '@/types/store'
 import { formatNaira } from '@/lib/defaults'
-import { findVariant, hasVariants, lineKey, variantLabel, variantPrice } from '@/lib/variants'
+import { findVariant, hasVariants, lineKey, variantLabel } from '@/lib/variants'
+import { listPriceOf, salePriceOf } from '@/lib/discounts'
 import { CheckCircle2, AlertCircle } from 'lucide-react'
 
 const CART_STORAGE_KEY = 'craftycottage_cart_v1'
@@ -118,11 +119,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const line: CartItem = {
         productId: product.id,
         name: product.name,
-        price: variant ? variantPrice(product, variant) : product.price,
+        price: salePriceOf(product, variant),
         imageUrl: variant?.imageUrl || product.imageUrl,
         quantity: Math.min(qty, stock),
         maxStock: stock,
       }
+      const full = listPriceOf(product, variant)
+      if (full > line.price) line.listPrice = full
       if (variant) {
         line.variantId = variant.id
         line.variantLabel = label
@@ -174,7 +177,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           continue
         }
         const stock = variant ? variant.stock : p.stock
-        const price = variant ? variantPrice(p, variant) : p.price
+        const price = salePriceOf(p, variant)
+        const full = listPriceOf(p, variant)
         const label = variant ? variantLabel(variant) : undefined
         const liveName = label ? `${p.name} (${label})` : p.name
         if (stock <= 0) {
@@ -197,6 +201,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           quantity,
           maxStock: stock,
         }
+        // Keep the crossed-out price in step with the live sale.
+        if (full > price) updated.listPrice = full
+        else delete updated.listPrice
         if (label) updated.variantLabel = label
         next.push(updated)
       }

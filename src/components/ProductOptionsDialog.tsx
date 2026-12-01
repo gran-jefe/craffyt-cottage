@@ -4,7 +4,9 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { formatNaira } from '@/lib/defaults'
 import { useDialogFocus } from '@/lib/useDialogFocus'
-import { uniqueOptions, variantPrice } from '@/lib/variants'
+import { uniqueOptions } from '@/lib/variants'
+import { listPriceOf, salePriceOf } from '@/lib/discounts'
+import { PriceTag } from '@/components/PriceTag'
 import type { Product, ProductVariant } from '@/types/store'
 
 interface Props {
@@ -66,7 +68,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
       sizes
         .map((s) => match(colors.length > 0 ? color : '', s))
         .filter((v): v is ProductVariant => Boolean(v))
-        .map((v) => variantPrice(product, v))
+        .map((v) => salePriceOf(product, v))
     ).size > 1
 
   const colorInStock = (c: string) => variants.some((v) => v.color.trim() === c && v.stock > 0)
@@ -88,7 +90,8 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
   }
 
   const photo = (selected?.imageUrl || variants.find((v) => v.color.trim() === color && v.imageUrl)?.imageUrl) ?? product.imageUrl
-  const price = selected ? variantPrice(product, selected) : product.price
+  const price = salePriceOf(product, selected)
+  const listPrice = listPriceOf(product, selected)
   const stock = selected?.stock ?? 0
   const canAdd = Boolean(selected && stock > 0)
 
@@ -136,9 +139,11 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
           <div className="p-5 sm:p-7 flex flex-col">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#12564F]">
-                  {eyebrow || product.collection}
-                </p>
+                {(eyebrow || product.collection) && (
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#12564F]">
+                    {eyebrow || product.collection}
+                  </p>
+                )}
                 <h2 id="options-title" className="mt-2 font-serif-display font-medium text-2xl leading-tight text-[#04201F]">
                   {product.name}
                 </h2>
@@ -153,8 +158,8 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
               </button>
             </div>
 
-            <p className="mt-2 text-lg font-semibold text-[#0B3D3A] tabular-nums" aria-live="polite">
-              {formatNaira(price)}
+            <p className="mt-2 text-lg font-semibold text-[#0B3D3A]" aria-live="polite">
+              <PriceTag price={price} listPrice={listPrice} />
             </p>
 
             {colors.length > 0 && (
@@ -195,7 +200,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
                   {sizes.map((s) => {
                     const available = sizeInStock(s)
                     const v = match(colors.length > 0 ? color : '', s)
-                    const sizePrice = v ? variantPrice(product, v) : null
+                    const sizePrice = v ? salePriceOf(product, v) : null
                     return (
                       <button
                         key={s}

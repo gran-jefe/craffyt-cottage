@@ -426,6 +426,8 @@ export function buildBusinessReport(input: ReportInput, range: ReportRange): Bus
           { header: 'Items', width: 44 },
           { header: 'Units', width: 7, format: 'number' },
           { header: 'Subtotal', width: 13, format: 'naira' },
+          { header: 'Discount', width: 12, format: 'naira' },
+          { header: 'Coupon', width: 12 },
           { header: 'Delivery fee', width: 12, format: 'naira' },
           { header: 'Total', width: 13, format: 'naira' },
           { header: 'Counts as sale', width: 13 },
@@ -444,13 +446,15 @@ export function buildBusinessReport(input: ReportInput, range: ReportRange): Bus
           itemsSummary(o),
           unitsOf(o),
           n(o.subtotal),
+          n(o.discount),
+          o.couponCode || '',
           n(o.deliveryFee),
           n(o.total),
           isPaid(o) ? 'Yes' : 'No',
           [o.notes, o.dispatchNote ? `Dispatch: ${o.dispatchNote}` : ''].filter(Boolean).join(' | '),
         ]),
         totals: placed.length
-          ? ['Totals (all statuses)', '', '', '', '', '', '', '', '', '', placed.reduce((s, o) => s + unitsOf(o), 0), placed.reduce((s, o) => s + n(o.subtotal), 0), placed.reduce((s, o) => s + n(o.deliveryFee), 0), placed.reduce((s, o) => s + n(o.total), 0), '', '']
+          ? ['Totals (all statuses)', '', '', '', '', '', '', '', '', '', placed.reduce((s, o) => s + unitsOf(o), 0), placed.reduce((s, o) => s + n(o.subtotal), 0), placed.reduce((s, o) => s + n(o.discount), 0), '', placed.reduce((s, o) => s + n(o.deliveryFee), 0), placed.reduce((s, o) => s + n(o.total), 0), '', '']
           : undefined,
         emptyText: 'No orders were placed in this period.',
       },

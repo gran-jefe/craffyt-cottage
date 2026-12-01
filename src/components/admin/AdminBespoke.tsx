@@ -93,7 +93,7 @@ export function AdminBespoke({ requests, onRefresh }: Props) {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#3F4F4C]">Estimate:</span>
-                    <strong className="text-[#0B3D3A]">{formatNaira(req.estimatedPrice)}</strong>
+                    <strong className="text-[#0B3D3A]">{req.estimatedPrice > 0 ? formatNaira(req.estimatedPrice) : 'To be quoted'}</strong>
                   </div>
                   {req.notes && (
                     <p className="pt-1.5 mt-1.5 border-t border-[#E2DACA] text-[#3F4F4C]">

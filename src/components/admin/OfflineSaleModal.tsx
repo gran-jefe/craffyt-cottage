@@ -13,7 +13,8 @@ import { formatOrderNumber } from '@/lib/orderNumber'
 import { formatNaira } from '@/lib/defaults'
 import { useCart } from '@/context/CartContext'
 import { findVariant, hasVariants, variantLabel, variantPrice } from '@/lib/variants'
-import type { Order, OrderItem, OrderStatus, PaymentMethod, Product } from '@/types/store'
+import type { Discount, Order, OrderItem, OrderStatus, PaymentMethod, Product } from '@/types/store'
+import { salePriceOf } from '@/lib/discounts'
 import { parsePhone } from '@/lib/phone'
 
 interface Props {
@@ -87,7 +88,7 @@ function createInitialLine(products: Product[]): LineItemDraft {
     variantId: variant?.id ?? '',
     customName: '',
     quantity: '1',
-    unitPrice: first ? String(variant ? variantPrice(first, variant) : first.price) : '',
+    unitPrice: first ? String(salePriceOf(first, variant)) : '',
   }
 }
 
@@ -101,6 +102,8 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
   const [status, setStatus] = useState<OfflineOrderStatus>('delivered')
   const [saleDate, setSaleDate] = useState(todayDateInput())
   const [deliveryFee, setDeliveryFee] = useState('0')
+  const [discountType, setDiscountType] = useState<Discount['type']>('amount')
+  const [discountValue, setDiscountValue] = useState('')
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
   const [deductStock, setDeductStock] = useState(true)
@@ -119,6 +122,8 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
     setStatus('delivered')
     setSaleDate(todayDateInput())
     setDeliveryFee('0')
+    setDiscountType('amount')
+    setDiscountValue('')
     setAddress('')
     setNotes('')
     setDeductStock(true)
@@ -151,7 +156,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
     updateLine(key, {
       productId: nextProductId,
       variantId: variant?.id ?? '',
-      unitPrice: matched ? String(variant ? variantPrice(matched, variant) : matched.price) : '',
+      unitPrice: matched ? String(salePriceOf(matched, variant)) : '',
       customName: '',
     })
   }
@@ -160,7 +165,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
     const variant = findVariant(product, variantId)
     updateLine(key, {
       variantId,
-      unitPrice: variant ? String(variantPrice(product, variant)) : String(product.price),
+      unitPrice: String(salePriceOf(product, variant)),
     })
   }
 
@@ -233,7 +238,19 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
     0
   )
   const numericFee = Math.max(0, Number(deliveryFee) || 0)
-  const total = subtotal + numericFee
+  const rawDiscount = Math.max(0, Number(discountValue) || 0)
+  const discount = Math.round(discountType === 'percent' ? (subtotal * Math.min(rawDiscount, 100)) / 100 : rawDiscount)
+  const discountProblem =
+    discountValue.trim() === ''
+      ? ''
+      : !(Number(discountValue) >= 0)
+      ? 'Enter a discount of 0 or more.'
+      : discountType === 'percent' && rawDiscount >= 100
+      ? 'A percentage discount must be below 100.'
+      : discount >= subtotal && subtotal > 0
+      ? 'The discount must be less than the items subtotal.'
+      : ''
+  const total = subtotal - (discountProblem ? 0 : discount) + numericFee
 
   const hasCatalogItems = lines.some((l) => l.productId !== 'custom')
   const stockExceedsWarning =
@@ -252,6 +269,11 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
     const items = parsedItems.map((entry) => entry.item!)
     if (subtotal <= 0) {
       setError('Order subtotal must be greater than ₦0.')
+      return
+    }
+    if (discountProblem) {
+      setError(discountProblem)
+      document.getElementById('offline-discount')?.focus()
       return
     }
 
@@ -274,6 +296,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
         notes: notes.trim(),
         items,
         subtotal,
+        discount,
         total,
         paymentMethod,
         status,
@@ -590,6 +613,43 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
             </div>
 
             <div>
+              <label htmlFor="offline-discount" className="block text-xs font-bold mb-1">
+                Discount (optional)
+              </label>
+              <div className="flex gap-2">
+                <select
+                  aria-label="Discount type"
+                  value={discountType}
+                  onChange={(e) => setDiscountType(e.target.value as Discount['type'])}
+                  className="min-h-[44px] px-2 rounded-xl border border-[#E2DACA] bg-[#FAF8F4] text-sm font-medium"
+                >
+                  <option value="amount">₦ off</option>
+                  <option value="percent">% off</option>
+                </select>
+                <input
+                  id="offline-discount"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  max={discountType === 'percent' ? 99 : undefined}
+                  value={discountValue}
+                  onChange={(e) => setDiscountValue(e.target.value)}
+                  aria-invalid={Boolean(discountProblem)}
+                  aria-describedby={discountProblem ? 'offline-discount-error' : undefined}
+                  placeholder={discountType === 'percent' ? 'e.g. 10' : 'e.g. 5000'}
+                  className={`flex-1 min-w-0 min-h-[44px] px-3 rounded-xl border bg-[#FAF8F4] text-sm tabular-nums ${
+                    discountProblem ? 'border-[#B42318]' : 'border-[#E2DACA]'
+                  }`}
+                />
+              </div>
+              {discountProblem && (
+                <p id="offline-discount-error" className="mt-1 text-xs text-[#B42318]">
+                  {discountProblem}
+                </p>
+              )}
+            </div>
+
+            <div>
               <label htmlFor="offline-address" className="block text-xs font-bold mb-1">
                 Pickup / Delivery Note (Optional)
               </label>
@@ -614,7 +674,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Discount applied, colour preference, etc."
+                placeholder="Colour preference, who served them, etc."
                 className="w-full min-h-[44px] px-3 rounded-xl border border-[#E2DACA] bg-[#FAF8F4] text-sm"
               />
             </div>
@@ -654,6 +714,11 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
               <span>
                 Items subtotal: <strong className="text-[#0F1F1D] tabular-nums">{formatNaira(subtotal)}</strong>
               </span>
+              {discount > 0 && !discountProblem && (
+                <span>
+                  Discount: <strong className="text-[#B42318] tabular-nums">-{formatNaira(discount)}</strong>
+                </span>
+              )}
               {numericFee > 0 && (
                 <span>
                   Delivery: <strong className="text-[#0F1F1D] tabular-nums">{formatNaira(numericFee)}</strong>

@@ -12,6 +12,29 @@ export type PaymentMethod = 'bank_transfer' | 'cash' | 'pos' | 'other'
 
 export type BespokeStatus = 'new' | 'quoted' | 'in_progress' | 'completed'
 
+/** A price reduction: a percentage off, or a fixed Naira amount off. */
+export interface Discount {
+  type: 'percent' | 'amount'
+  value: number
+}
+
+/**
+ * A checkout code. Stored at coupons/{CODE}: anyone can look up a code they know, only admins can list them.
+ */
+export interface Coupon {
+  /** Upper-case code, also the document id, e.g. "OWAMBE10". */
+  code: string
+  type: Discount['type']
+  value: number
+  active: boolean
+  /** Items subtotal needed before the code applies. 0 = no minimum. */
+  minSubtotal: number
+  /** Last moment the code works (ms since epoch). Missing = no end date. */
+  endsAt?: number
+  createdAt: string
+  updatedAt: string
+}
+
 /**
  * One buyable option of a product, e.g. "Gold / Large". A product with variants is sold only
  * through them: each variant holds its own stock, and Product.stock is kept as their sum.
@@ -47,6 +70,8 @@ export interface Product {
   /** CatalogCollection.id. `collection` keeps the display name for older readers. */
   collectionId?: string
   variants?: ProductVariant[]
+  /** Sale on this product: the storefront shows the full price crossed out. */
+  discount?: Discount
   createdAt: string
   updatedAt: string
 }
@@ -57,7 +82,10 @@ export interface CartItem {
   /** e.g. "Gold / Large", shown under the product name. */
   variantLabel?: string
   name: string
+  /** What the customer pays per piece (after any product sale). */
   price: number
+  /** Full price before the sale, only when the piece is on sale. */
+  listPrice?: number
   imageUrl: string
   quantity: number
   maxStock: number
@@ -69,6 +97,8 @@ export interface OrderItem {
   variantLabel?: string
   name: string
   price: number
+  /** Full price before a product sale, only when the piece was on sale. */
+  listPrice?: number
   quantity: number
 }
 
@@ -86,6 +116,11 @@ export interface Order {
   notes?: string
   items: OrderItem[]
   subtotal: number
+  /** Naira taken off the items subtotal (coupon, or an admin discount on offline sales). */
+  discount?: number
+  /** Coupon used at checkout, upper-case. */
+  couponCode?: string
+  /** total = subtotal - discount + deliveryFee */
   total: number
   receiptUrl: string
   status: OrderStatus
