@@ -16,6 +16,8 @@ import {
   FileText,
   MessageCircle,
   X,
+  Tag,
+  AlertCircle,
 } from 'lucide-react'
 import { SiteHeader } from '@/components/SiteHeader'
 import { SiteFooter } from '@/components/SiteFooter'
@@ -26,13 +28,16 @@ import {
   ReceiptFileError,
   checkReceiptFile,
   createOrder,
+  fetchCoupon,
   fetchProducts,
   fetchStoreSettings,
   formatFileSize,
   uploadMediaFile,
 } from '@/lib/storeService'
 import { formatOrderNumber } from '@/lib/orderNumber'
-import type { DeliveryZone, Order, StoreSettings } from '@/types/store'
+import type { Coupon, DeliveryZone, Order, StoreSettings } from '@/types/store'
+import { couponDiscount, normalizeCouponCode } from '@/lib/discounts'
+import { PriceTag } from '@/components/PriceTag'
 import { DEFAULT_COUNTRY, parsePhoneForCountry } from '@/lib/phone'
 import { PhoneField } from '@/components/PhoneField'
 
@@ -59,6 +64,12 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null)
+
+  // Coupon: the code as typed, the coupon once it's been checked, and any problem with it.
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null)
+  const [couponError, setCouponError] = useState('')
+  const [checkingCoupon, setCheckingCoupon] = useState(false)
   const [downloadingInvoice, setDownloadingInvoice] = useState(false)
 
   async function downloadInvoice() {
@@ -142,7 +153,47 @@ export default function CheckoutPage() {
   const zones = savedZones ?? []
   const selectedZone = zones.find((z) => z.id === selectedZoneId)
   const deliveryFee = selectedZone ? selectedZone.fee : 0
-  const total = subtotal + deliveryFee
+  // Re-worked out whenever the bag changes, so a minimum spend is always checked against today's items.
+  const couponResult = appliedCoupon ? couponDiscount(appliedCoupon, subtotal) : null
+  const discount = couponResult?.ok ? couponResult.amount : 0
+  const total = subtotal - discount + deliveryFee
+
+  async function handleApplyCoupon() {
+    const code = normalizeCouponCode(couponInput)
+    if (!code) {
+      setCouponError('Enter a discount code.')
+      return
+    }
+    setCheckingCoupon(true)
+    setCouponError('')
+    try {
+      const found = await fetchCoupon(code)
+      if (!found) {
+        setAppliedCoupon(null)
+        setCouponError('We couldn\u2019t find that code. Check the spelling and try again.')
+        return
+      }
+      const result = couponDiscount(found, subtotal)
+      if (!result.ok) {
+        setAppliedCoupon(null)
+        setCouponError(result.error)
+        return
+      }
+      setAppliedCoupon(found)
+      setCouponInput(found.code)
+      showToast(`Code ${found.code} applied: ${formatNaira(result.amount)} off.`)
+    } catch {
+      setCouponError('Could not check the code right now. Check your connection and try again.')
+    } finally {
+      setCheckingCoupon(false)
+    }
+  }
+
+  function removeCoupon() {
+    setAppliedCoupon(null)
+    setCouponError('')
+    setCouponInput('')
+  }
 
   function handleCopyAccount() {
     const done = () => {
@@ -226,6 +277,28 @@ export default function CheckoutPage() {
       // Catalogue unreachable: carry on, createOrder will surface any real connectivity problem.
     }
 
+    // Re-check the code: it may have been switched off or expired while the customer paid.
+    if (appliedCoupon) {
+      try {
+        const live = await fetchCoupon(appliedCoupon.code)
+        const result = live ? couponDiscount(live, subtotal) : null
+        if (!result || !result.ok || result.amount !== discount) {
+          setAppliedCoupon(live && result?.ok ? live : null)
+          setCouponError(result && !result.ok ? result.error : 'This code has changed. Please check the new total.')
+          setErrors({ submit: 'Your discount code changed. Please check the new total before placing your order.' })
+          setSubmitting(false)
+          return
+        }
+      } catch {
+        // Unreachable: carry on, the order save will surface the connection problem.
+      }
+    }
+    if (total <= 0) {
+      setErrors({ submit: 'This code covers the whole order. Message us on WhatsApp and we\u2019ll sort it out with you.' })
+      setSubmitting(false)
+      return
+    }
+
     try {
       const receiptUrl = await uploadMediaFile(receiptFile, 'receipts')
       const created = await createOrder({
@@ -246,9 +319,11 @@ export default function CheckoutPage() {
           ...(i.variantId ? { variantId: i.variantId, variantLabel: i.variantLabel || '' } : {}),
           name: i.name,
           price: i.price,
+          ...(i.listPrice ? { listPrice: i.listPrice } : {}),
           quantity: i.quantity,
         })),
         subtotal,
+        ...(discount > 0 && appliedCoupon ? { discount, couponCode: appliedCoupon.code } : {}),
         total,
         receiptUrl,
       })
@@ -355,7 +430,7 @@ export default function CheckoutPage() {
                   Your cart is empty
                 </h1>
                 <p className="text-sm text-[#3F4F4C]">
-                  Add a beaded bag from the Prima collection before heading to checkout.
+                  Add a beaded bag from the shop before heading to checkout.
                 </p>
               </div>
               <Link
@@ -747,12 +822,84 @@ export default function CheckoutPage() {
                             </p>
                           </div>
                         </div>
-                        <span className="font-bold text-[#0F1F1D] tabular-nums shrink-0">
-                          {formatNaira(item.price * item.quantity)}
+                        <span className="font-bold text-[#0F1F1D] shrink-0">
+                          <PriceTag
+                            price={item.price * item.quantity}
+                            listPrice={item.listPrice ? item.listPrice * item.quantity : undefined}
+                          />
                         </span>
                       </li>
                     ))}
                   </ul>
+
+                  <div className="pt-4 border-t border-[#E2DACA]">
+                    {appliedCoupon && couponResult?.ok ? (
+                      <div className="flex items-center justify-between gap-3 rounded-xl bg-[#E3F0EE] border border-[#0B3D3A]/20 px-3 py-2 text-sm">
+                        <span className="flex items-center gap-2 min-w-0 text-[#0B3D3A]">
+                          <Tag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">
+                            <strong>{appliedCoupon.code}</strong> applied
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={removeCoupon}
+                          className="min-h-[44px] px-2 text-xs font-semibold text-[#0B3D3A] underline underline-offset-2 hover:text-[#04201F] focus-visible:ring-2 focus-visible:ring-[#0B3D3A] rounded-md outline-none"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <div>
+                        <label htmlFor="coupon-code" className="block text-xs font-semibold text-[#3F4F4C] mb-1.5">
+                          Discount code
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="coupon-code"
+                            type="text"
+                            autoComplete="off"
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                            maxLength={24}
+                            value={couponInput}
+                            onChange={(e) => {
+                              setCouponInput(e.target.value)
+                              if (couponError) setCouponError('')
+                            }}
+                            onKeyDown={(e) => {
+                              // Enter applies the code instead of submitting the whole order.
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                handleApplyCoupon()
+                              }
+                            }}
+                            aria-invalid={Boolean(couponError)}
+                            aria-describedby={couponError ? 'coupon-error' : undefined}
+                            placeholder="e.g. OWAMBE10"
+                            className={`flex-1 min-w-0 min-h-[44px] px-3 rounded-xl border bg-[#FAF8F4] text-base sm:text-sm uppercase placeholder:normal-case ${
+                              couponError ? 'border-[#B42318]' : 'border-[#E2DACA]'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={handleApplyCoupon}
+                            disabled={checkingCoupon}
+                            className="min-h-[44px] px-4 rounded-xl border border-[#0B3D3A] text-[#0B3D3A] hover:bg-[#E3F0EE] text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-[#0B3D3A] outline-none"
+                          >
+                            {checkingCoupon && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                            <span>{checkingCoupon ? 'Checking...' : 'Apply'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {(couponError || (couponResult && !couponResult.ok)) && (
+                      <p id="coupon-error" role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs text-[#B42318]">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
+                        {couponError || (couponResult && !couponResult.ok ? couponResult.error : '')}
+                      </p>
+                    )}
+                  </div>
 
                   <div className="pt-4 border-t border-[#E2DACA] space-y-2 text-sm">
                     <div className="flex justify-between text-[#3F4F4C]">
@@ -761,6 +908,12 @@ export default function CheckoutPage() {
                         {formatNaira(subtotal)}
                       </span>
                     </div>
+                    {discount > 0 && (
+                      <div className="flex justify-between text-[#0B3D3A]">
+                        <span>Discount ({appliedCoupon?.code})</span>
+                        <span className="font-semibold tabular-nums">-{formatNaira(discount)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-[#3F4F4C]">
                       <span className="min-w-0 truncate pr-3">
                         Delivery{selectedZone ? ` · ${selectedZone.label}` : ''}

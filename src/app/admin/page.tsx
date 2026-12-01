@@ -36,6 +36,7 @@ import { AdminOverview, type OverviewNavigate } from '@/components/admin/AdminOv
 import { AdminExpenses } from '@/components/admin/AdminExpenses'
 import { AdminCatalog } from '@/components/admin/AdminCatalog'
 import { AdminReports } from '@/components/admin/AdminReports'
+import { AdminDiscounts } from '@/components/admin/AdminDiscounts'
 import {
   AdminNavigation,
   parseSection,
@@ -544,6 +545,8 @@ function AdminPortal() {
               loadFailed={catalogError}
               onRefresh={loadAll}
             />
+          ) : section === 'discounts' ? (
+            <AdminDiscounts products={products} orders={orders} />
           ) : section === 'orders' ? (
             <AdminOrders
               orders={orders}

@@ -2,4 +2,4 @@
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '')
 export const SITE_NAME = 'Crafty Cottage'
 export const SITE_DESCRIPTION =
-  'Shop the Prima collection of hand-beaded bags, made in Nigeria. Order online with bank transfer checkout or design a bespoke piece in your colours.'
+  'Shop hand-beaded bags and accessories, made in Nigeria. Order online with bank transfer checkout or design a bespoke piece in your colours.'

@@ -6,6 +6,7 @@ import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight } from 'lucide-react'
 import { cartLineKey, useCart } from '@/context/CartContext'
 import { formatNaira } from '@/lib/defaults'
 import { useDialogFocus } from '@/lib/useDialogFocus'
+import { PriceTag } from '@/components/PriceTag'
 
 export function CartDrawer() {
   const {
@@ -103,7 +104,7 @@ export function CartDrawer() {
                     <p className="text-xs text-[#3F4F4C]">{item.variantLabel}</p>
                   )}
                   <p className="text-sm font-bold text-[#0B3D3A]">
-                    {formatNaira(item.price)}
+                    <PriceTag price={item.price} listPrice={item.listPrice} />
                   </p>
                   <div className="flex items-center gap-2 pt-1">
                     <button
