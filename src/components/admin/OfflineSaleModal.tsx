@@ -107,6 +107,8 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
   const [deductStock, setDeductStock] = useState(true)
+  const [paymentMode, setPaymentMode] = useState<'full' | 'part'>('full')
+  const [amountPaidNow, setAmountPaidNow] = useState('')
   const [receiptUrl, setReceiptUrl] = useState('')
   const [uploadingReceipt, setUploadingReceipt] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -127,6 +129,8 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
     setAddress('')
     setNotes('')
     setDeductStock(true)
+    setPaymentMode('full')
+    setAmountPaidNow('')
     setReceiptUrl('')
     setError('')
   }, [open, products])
@@ -252,6 +256,19 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
       : ''
   const total = subtotal - (discountProblem ? 0 : discount) + numericFee
 
+  const paidNow = Math.round(Number(amountPaidNow) || 0)
+  const paymentProblem =
+    paymentMode !== 'part'
+      ? ''
+      : amountPaidNow.trim() === ''
+      ? 'Enter how much the buyer has paid so far (0 if nothing yet).'
+      : !(Number(amountPaidNow) >= 0)
+      ? 'Enter an amount of 0 or more.'
+      : total > 0 && paidNow >= total
+      ? 'That covers the full total. Choose "Paid in full" instead.'
+      : ''
+  const balance = paymentMode === 'part' && !paymentProblem ? total - paidNow : 0
+
   const hasCatalogItems = lines.some((l) => l.productId !== 'custom')
   const stockExceedsWarning =
     deductStock &&
@@ -274,6 +291,12 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
     if (discountProblem) {
       setError(discountProblem)
       document.getElementById('offline-discount')?.focus()
+      return
+    }
+
+    if (paymentProblem) {
+      setError(paymentProblem)
+      document.getElementById('offline-amount-paid')?.focus()
       return
     }
 
@@ -303,6 +326,13 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
         receiptUrl: receiptUrl.trim(),
         deductStock: hasCatalogItems && deductStock,
         soldAt,
+        // Part payments keep a ledger; a full payment needs none (no list = settled).
+        ...(paymentMode === 'part'
+          ? {
+              payments:
+                paidNow > 0 ? [{ amount: paidNow, method: paymentMethod, paidAt: soldAt ?? new Date().toISOString() }] : [],
+            }
+          : {}),
       })
       await onSaved()
       onClose()
@@ -310,7 +340,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
       showToast(
         `Offline record ${created.orderNumber ? `${formatOrderNumber(created.orderNumber)} · ` : ''}${created.orderCode} saved${
           hasCatalogItems && deductStock ? ' and stock updated' : ''
-        }!`
+        }!${paymentMode === 'part' ? ` Balance of ${formatNaira(total - paidNow)} outstanding.` : ''}`
       )
     } catch {
       setError('Could not save offline record. Verify your admin permissions and try again.')
@@ -708,6 +738,69 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
             </div>
           </div>
 
+          {/* Payment received */}
+          <fieldset className="space-y-2.5">
+            <legend className="text-xs font-bold uppercase tracking-wider text-[#12564F] mb-2">Payment received</legend>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="How much has been paid">
+              {(
+                [
+                  { value: 'full', label: 'Paid in full', hint: 'Buyer has paid the whole total' },
+                  { value: 'part', label: 'Part payment', hint: 'Deposit or instalment, balance owed' },
+                ] as const
+              ).map((opt) => {
+                const active = paymentMode === opt.value
+                return (
+                  <label
+                    key={opt.value}
+                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-[#0B3D3A] ${
+                      active ? 'border-[#0B3D3A] bg-[#E3F0EE]' : 'border-[#E2DACA] bg-[#FAF8F4] hover:border-[#0B3D3A]/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="offline-payment-mode"
+                      value={opt.value}
+                      checked={active}
+                      onChange={() => setPaymentMode(opt.value)}
+                      className="sr-only"
+                    />
+                    <span className="block text-sm font-bold text-[#0F1F1D]">{opt.label}</span>
+                    <span className="block text-xs text-[#3F4F4C]">{opt.hint}</span>
+                  </label>
+                )
+              })}
+            </div>
+            {paymentMode === 'part' && (
+              <div>
+                <label htmlFor="offline-amount-paid" className="block text-xs font-bold mb-1">
+                  Amount paid so far (₦) *
+                </label>
+                <input
+                  id="offline-amount-paid"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  value={amountPaidNow}
+                  onChange={(e) => setAmountPaidNow(e.target.value)}
+                  aria-invalid={Boolean(paymentProblem && amountPaidNow.trim() !== '')}
+                  aria-describedby="offline-amount-paid-help"
+                  placeholder="e.g. 20000"
+                  className={`w-full sm:w-1/2 min-h-[44px] px-3 rounded-xl border bg-[#FAF8F4] text-sm tabular-nums ${
+                    paymentProblem && amountPaidNow.trim() !== '' ? 'border-[#B42318]' : 'border-[#E2DACA]'
+                  }`}
+                />
+                <p
+                  id="offline-amount-paid-help"
+                  className={`mt-1 text-xs ${paymentProblem && amountPaidNow.trim() !== '' ? 'text-[#B42318]' : 'text-[#3F4F4C]'}`}
+                >
+                  {paymentProblem && amountPaidNow.trim() !== ''
+                    ? paymentProblem
+                    : 'You can record the rest later from the order, as the buyer pays.'}
+                </p>
+              </div>
+            )}
+          </fieldset>
+
           {/* Totals Summary */}
           <div className="bg-[#FAF8F4] border border-[#E2DACA] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-[#3F4F4C] space-x-3">
@@ -730,6 +823,12 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
               <strong className="font-serif-display text-xl font-bold text-[#0B3D3A] tabular-nums">
                 {formatNaira(total)}
               </strong>
+              {paymentMode === 'part' && !paymentProblem && (
+                <span className="block text-xs text-[#3F4F4C] mt-0.5" aria-live="polite">
+                  Paid <strong className="text-[#0F1F1D] tabular-nums">{formatNaira(paidNow)}</strong> · Balance{' '}
+                  <strong className="text-[#9A3412] tabular-nums">{formatNaira(balance)}</strong>
+                </span>
+              )}
             </div>
           </div>
 

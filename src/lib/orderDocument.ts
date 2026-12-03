@@ -1,4 +1,5 @@
 import type { Order, PaymentMethod, StoreSettings } from '@/types/store'
+import { amountPaid, balanceDue } from './payments'
 import { formatOrderNumber } from '@/lib/orderNumber'
 import { formatPhone } from '@/lib/phone'
 
@@ -83,7 +84,11 @@ export function orderDocMessage(kind: OrderDocKind, order: Order, settings: Stor
     lines.push(`Discount${order.couponCode ? ` (${order.couponCode})` : ''}: -${ngn(Number(order.discount))}`)
   }
   if (order.deliveryFee > 0) lines.push(`Delivery: ${ngn(order.deliveryFee)}`)
-  lines.push(`${kind === 'receipt' ? 'Total paid' : 'Amount due'}: ${ngn(order.total)}`)
+  if (Array.isArray(order.payments)) {
+    lines.push(`Total: ${ngn(order.total)}`, `Paid so far: ${ngn(amountPaid(order))}`, `Balance due: ${ngn(balanceDue(order))}`)
+  } else {
+    lines.push(`${kind === 'receipt' ? 'Total paid' : 'Amount due'}: ${ngn(order.total)}`)
+  }
   if (kind === 'invoice' && settings?.accountNumber) {
     lines.push('', 'Pay by bank transfer to:', `${settings.bankName}`, `${settings.accountName}`, `${settings.accountNumber}`)
   }
@@ -131,7 +136,7 @@ export async function buildOrderPdf(kind: OrderDocKind, order: Order, settings: 
   // Status stamp
   let y = 46
   doc.setFontSize(9)
-  const stamp = paid ? 'PAID' : order.status === 'pending_verification' && order.receiptUrl ? 'PAYMENT BEING VERIFIED' : 'AMOUNT DUE'
+  const stamp = paid && balanceDue(order) > 0 ? 'PART PAID' : paid ? 'PAID' : order.status === 'pending_verification' && order.receiptUrl ? 'PAYMENT BEING VERIFIED' : 'AMOUNT DUE'
   const stampW = doc.getTextWidth(stamp) + 8
   doc.setDrawColor(...(paid ? TEAL : ([180, 35, 24] as [number, number, number])))
   doc.setTextColor(...(paid ? TEAL : ([180, 35, 24] as [number, number, number])))
@@ -246,7 +251,14 @@ export async function buildOrderPdf(kind: OrderDocKind, order: Order, settings: 
   doc.setLineWidth(0.4)
   doc.line(cols.unit - 50, y - 3, W - M, y - 3)
   y += 2
-  totalRow(paid ? 'Total paid' : 'Amount due', ngn(order.total), true)
+  const partPaid = Array.isArray(order.payments)
+  if (partPaid) {
+    totalRow('Total', ngn(order.total))
+    totalRow('Paid so far', ngn(amountPaid(order)))
+    totalRow('Balance due', ngn(balanceDue(order)), true)
+  } else {
+    totalRow(paid ? 'Total paid' : 'Amount due', ngn(order.total), true)
+  }
 
   // Payment block
   y += 4
@@ -254,7 +266,13 @@ export async function buildOrderPdf(kind: OrderDocKind, order: Order, settings: 
   doc.setLineWidth(0.3)
   if (paid) {
     label('Payment', M, y)
-    value(`${paymentText(order)}, received in full`, M, y + 5)
+    value(
+      partPaid && balanceDue(order) > 0
+        ? `${paymentText(order)}, part payment received`
+        : `${paymentText(order)}, received in full`,
+      M,
+      y + 5
+    )
     y += 14
   } else if (settings?.accountNumber) {
     doc.setFillColor(250, 248, 244)

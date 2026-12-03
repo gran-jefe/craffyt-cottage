@@ -102,6 +102,15 @@ export interface OrderItem {
   quantity: number
 }
 
+/** One payment received against an order (offline sales can be paid in instalments). */
+export interface OrderPayment {
+  amount: number
+  method: PaymentMethod
+  /** ISO date-time the money was received. */
+  paidAt: string
+  note?: string
+}
+
 export interface Order {
   id: string
   orderCode: string
@@ -127,6 +136,11 @@ export interface Order {
   channel?: OrderChannel
   paymentMethod?: PaymentMethod
   offlineSource?: string
+  /**
+   * Money received so far, oldest first. Missing means the order was paid in full in one go
+   * (every order before part payments existed), so balance is 0.
+   */
+  payments?: OrderPayment[]
   /** True while this order's items are taken off the shelf. */
   stockDeducted?: boolean
   /** Set once the app has put this order's stock back (on cancel). */
