@@ -28,6 +28,7 @@ import type {
   OrderItem,
   OrderStatus,
   OrderTrackingInfo,
+  OrderPayment,
   PaymentMethod,
   Product,
   ProductCost,
@@ -35,6 +36,7 @@ import type {
 } from '@/types/store'
 import { snapshotItemCosts, type CostBook } from './costs'
 import { COUPON_CODE_PATTERN, isUsableDiscount, normalizeCouponCode } from './discounts'
+import { balanceDue } from './payments'
 
 const DEMO_KEYS = {
   products: 'cc_demo_products_v1',
@@ -535,6 +537,8 @@ export interface CreateOfflineOrderInput {
   receiptUrl?: string
   deductStock: boolean
   soldAt?: string
+  /** Money received at the time of sale. Omit when paid in full. */
+  payments?: OrderPayment[]
 }
 
 export async function createOfflineOrder(input: CreateOfflineOrderInput): Promise<Order> {
@@ -570,6 +574,7 @@ export async function createOfflineOrder(input: CreateOfflineOrderInput): Promis
     createdAt,
     updatedAt: now,
     ...(Number(input.discount) > 0 ? { discount: Math.round(Number(input.discount)) } : {}),
+    ...(Array.isArray(input.payments) ? { payments: input.payments.map(cleanPayment) } : {}),
   }
 
   const trackingDoc: OrderTrackingInfo = {
@@ -622,6 +627,58 @@ export async function createOfflineOrder(input: CreateOfflineOrderInput): Promis
   }
 
   return saved
+}
+
+function cleanPayment(p: OrderPayment): OrderPayment {
+  const note = (p.note || '').trim().slice(0, 200)
+  return { amount: Math.round(Number(p.amount)), method: p.method, paidAt: p.paidAt, ...(note ? { note } : {}) }
+}
+
+export class OverpaymentError extends Error {
+  constructor(public balance: number) {
+    super('Payment is more than the balance left')
+    this.name = 'OverpaymentError'
+  }
+}
+
+/**
+ * Records money received against an order that still has a balance. Checked against the stored
+ * order, so two people logging the same payment can't push it past the total.
+ */
+export async function addOrderPayment(order: Order, payment: OrderPayment): Promise<OrderPayment[]> {
+  const clean = cleanPayment(payment)
+  if (!(clean.amount > 0)) throw new Error('Payment must be more than 0')
+  const now = new Date().toISOString()
+
+  const next = (stored: Order) => {
+    const existing = Array.isArray(stored.payments) ? stored.payments : null
+    // An order without a payments list is already settled in full.
+    const balance = existing ? balanceDue({ total: stored.total, payments: existing }) : 0
+    if (clean.amount > balance) throw new OverpaymentError(balance)
+    return [...(existing ?? []), clean]
+  }
+
+  if (isFirebaseConfigured && db) {
+    const firestore = db
+    return runTransaction(firestore, async (tx) => {
+      const ref = doc(firestore, 'orders', order.id)
+      const snap = await tx.get(ref)
+      if (!snap.exists()) throw new Error('Order no longer exists')
+      const payments = next(snap.data() as Order)
+      tx.update(ref, { payments, updatedAt: now })
+      return payments
+    })
+  }
+
+  const orders = readDemo<Order[]>(DEMO_KEYS.orders, [])
+  const stored = orders.find((o) => o.id === order.id)
+  if (!stored) throw new Error('Order no longer exists')
+  const payments = next(stored)
+  writeDemo(
+    DEMO_KEYS.orders,
+    orders.map((o) => (o.id === order.id ? { ...o, payments, updatedAt: now } : o))
+  )
+  return payments
 }
 
 export async function fetchOrders(): Promise<Order[]> {

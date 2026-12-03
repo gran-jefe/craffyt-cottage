@@ -239,7 +239,7 @@ service cloud.firestore {
         'deliveryZone', 'deliveryFee', 'address', 'notes',
         'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
-        'itemCosts', 'orderNumber', 'createdAt', 'updatedAt'
+        'itemCosts', 'orderNumber', 'payments', 'createdAt', 'updatedAt'
       ];
       let isOffline = 'channel' in data && data.channel == 'offline';
       let isGuestValid = !isOffline &&
@@ -247,6 +247,7 @@ service cloud.firestore {
         !('offlineSource' in data) &&
         (!('stockDeducted' in data) || data.stockDeducted == false) &&
         !('itemCosts' in data) &&
+        !('payments' in data) &&
         isValidGuestDiscount(data) &&
         isValidOrderCore(data, false);
       let isAdminValid = isAdmin() &&
@@ -261,7 +262,7 @@ service cloud.firestore {
         'deliveryZone', 'deliveryFee', 'address', 'notes',
         'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
-        'stockRestored', 'dispatchNote', 'itemCosts', 'orderNumber', 'createdAt', 'updatedAt'
+        'stockRestored', 'dispatchNote', 'itemCosts', 'orderNumber', 'payments', 'createdAt', 'updatedAt'
       ];
       let isOffline = 'channel' in existing && existing.channel == 'offline';
       // stockDeducted / stockRestored track whether this order holds stock, so cancelling can
@@ -269,8 +270,11 @@ service cloud.firestore {
       return data.keys().hasOnly(allowedKeys) &&
         isValidOrderCore(data, isOffline) &&
         data.diff(existing).affectedKeys().hasOnly([
-          'status', 'dispatchNote', 'updatedAt', 'stockDeducted', 'stockRestored', 'itemCosts', 'orderNumber'
+          'status', 'dispatchNote', 'updatedAt', 'stockDeducted', 'stockRestored', 'itemCosts', 'orderNumber', 'payments'
         ]) &&
+        // Payments are only ever added to, never edited or removed (an audit trail of money in).
+        (!('payments' in data) || (data.payments is list && data.payments.size() <= 100 &&
+          (!('payments' in existing) || data.payments.size() >= existing.payments.size()))) &&
         // A number is given once (admin backfill of older orders) and never changed after.
         (!('orderNumber' in existing) || data.orderNumber == existing.orderNumber) &&
         (!('orderNumber' in data) || (data.orderNumber is int && data.orderNumber >= 1)) &&

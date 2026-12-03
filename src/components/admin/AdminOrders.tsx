@@ -29,6 +29,8 @@ import { findVariant, variantPrice } from '@/lib/variants'
 import { salePriceOf } from '@/lib/discounts'
 import { useCart } from '@/context/CartContext'
 import { OfflineSaleModal } from '@/components/admin/OfflineSaleModal'
+import { OrderPayments } from '@/components/admin/OrderPayments'
+import { balanceDue, hasBalance } from '@/lib/payments'
 import { OrderDocumentDialog } from '@/components/admin/OrderDocumentDialog'
 import { useDialogFocus } from '@/lib/useDialogFocus'
 import type {
@@ -449,6 +451,7 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
   const [filterChannel, setFilterChannel] = useState<'all' | OrderChannel>('all')
   const [filterStatus, setFilterStatus] = useState<'all' | OrderStatus>(initialStatusFilter ?? 'all')
   const [offlineModalOpen, setOfflineModalOpen] = useState(false)
+  const [owingOnly, setOwingOnly] = useState(false)
   const [receiptModalOrder, setReceiptModalOrder] = useState<Order | null>(null)
   const [docOrder, setDocOrder] = useState<Order | null>(null)
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({})
@@ -467,13 +470,15 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
   }, [receiptModalOrder, updatingId])
 
   const offlineCount = orders.filter((o) => o.channel === 'offline').length
+  const owing = orders.filter(hasBalance)
+  const owingTotal = owing.reduce((sum, o) => sum + balanceDue(o), 0)
   const onlineCount = orders.length - offlineCount
 
   const filtered = orders.filter((o) => {
     const channel: OrderChannel = o.channel === 'offline' ? 'offline' : 'online'
     const matchesChannel = filterChannel === 'all' || channel === filterChannel
     const matchesStatus = filterStatus === 'all' || o.status === filterStatus
-    return matchesChannel && matchesStatus
+    return matchesChannel && matchesStatus && (!owingOnly || hasBalance(o))
   })
 
   async function handleStatusChange(
@@ -549,6 +554,22 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
               </option>
             ))}
           </select>
+
+          {(owing.length > 0 || owingOnly) && (
+            <button
+              type="button"
+              aria-pressed={owingOnly}
+              onClick={() => setOwingOnly((v) => !v)}
+              title={`${formatNaira(owingTotal)} still owed across ${owing.length} ${owing.length === 1 ? 'order' : 'orders'}`}
+              className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-[#0B3D3A] outline-none ${
+                owingOnly
+                  ? 'border-[#9A3412] bg-[#FFF4ED] text-[#9A3412]'
+                  : 'border-[#E2DACA] bg-white text-[#0F1F1D] hover:border-[#9A3412]'
+              }`}
+            >
+              Owing ({owing.length}) · {formatNaira(owingTotal)}
+            </button>
+          )}
 
           <button
             type="button"
@@ -633,6 +654,11 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                           Offline{order.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[order.paymentMethod]}` : ''}
                         </span>
                       )}
+                      {hasBalance(order) && (
+                        <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-[#FFF4ED] text-[#9A3412] border border-[#FED7AA]">
+                          Balance {formatNaira(balanceDue(order))}
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm font-bold text-[#0F1F1D] mt-1">
                       {order.customerName}
@@ -694,6 +720,8 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                     </li>
                   )}
                 </ul>
+
+                <OrderPayments order={order} onRefresh={onRefresh} />
 
                 <OrderActions
                   order={order}
