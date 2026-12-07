@@ -3,10 +3,11 @@
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { BrandLogo } from '@/components/BrandLogo'
-import { ShoppingBag, Menu, X } from 'lucide-react'
+import { ShoppingBag, Menu, X, LayoutDashboard } from 'lucide-react'
 import { useCart } from '@/context/CartContext'
 import { isDemoMode } from '@/lib/firebase'
 import { useCatalog } from '@/lib/useCatalog'
+import { useIsAdmin } from '@/lib/useIsAdmin'
 
 const NAV = [
   { href: '/#shop', label: 'Shop' },
@@ -23,6 +24,7 @@ export function SiteHeader() {
   const { totalCount, setDrawerOpen } = useCart()
   const [mobileOpen, setMobileOpen] = useState(false)
   const { catalog } = useCatalog()
+  const isAdmin = useIsAdmin()
   const headerCategories = catalog.categories.slice(0, MAX_HEADER_CATEGORIES)
   const desktopNav = [
     ...headerCategories.map((c) => ({ href: categoryHref(c.id), label: c.name })),
@@ -76,6 +78,16 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-1 shrink-0">
+          {isAdmin && (
+            <Link
+              href="/admin"
+              aria-label="Open admin dashboard"
+              className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3 rounded-xl border border-[#0B3D3A] text-[#0B3D3A] hover:bg-[#E3F0EE] active:bg-[#CFE5E1] text-sm font-semibold flex items-center justify-center gap-2 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#0B3D3A]"
+            >
+              <LayoutDashboard className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Admin</span>
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}

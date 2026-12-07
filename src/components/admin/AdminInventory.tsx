@@ -10,6 +10,10 @@ import {
   Loader2,
   Package,
   Minus,
+  ChevronLeft,
+  ChevronRight,
+  Star,
+  Link2,
 } from 'lucide-react'
 import {
   ReceiptFileError,
@@ -20,12 +24,14 @@ import {
   seedInitialProducts,
   uploadMediaFile,
   usesCloudStorage,
+  MAX_PRODUCT_IMAGES,
 } from '@/lib/storeService'
 import { formatNaira } from '@/lib/defaults'
 import { useCart } from '@/context/CartContext'
 import { hasVariants, newVariantId, sumStock, variantLabel, variantPrice } from '@/lib/variants'
 import { applyDiscount, discountLabel } from '@/lib/discounts'
 import { categoryOf, collectionName, collectionOf, sizeLabelFor } from '@/lib/catalog'
+import { VariantStockPanel } from './VariantStockPanel'
 import { SizeRangeGenerator, type GeneratedOption } from './SizeRangeGenerator'
 import type { Catalog, Product, ProductVariant } from '@/types/store'
 import type { CostBook } from '@/lib/costs'
@@ -92,7 +98,8 @@ interface ProductFormState {
   stock: string
   tag: string
   description: string
-  imageUrl: string
+  /** Every photo of the piece in display order; the first is the cover. */
+  photos: string[]
   active: boolean
   featured: boolean
   /** Sale on this piece: none, a percentage off, or a Naira amount off. */
@@ -110,7 +117,7 @@ const EMPTY_FORM: ProductFormState = {
   tag: '',
   description: '',
   // No default photo: a new piece must never go live wearing another bag's picture.
-  imageUrl: '',
+  photos: [],
   active: true,
   featured: false,
   hasOptions: false,
@@ -158,6 +165,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM)
   const [uploadingImg, setUploadingImg] = useState(false)
+  const [photoLink, setPhotoLink] = useState('')
   const [uploadingVariantId, setUploadingVariantId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [seeding, setSeeding] = useState(false)
@@ -189,6 +197,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       collectionId: catalog.collections[0]?.id ?? '',
     })
     setFormError('')
+    setPhotoLink('')
     setModalOpen(true)
   }
 
@@ -206,7 +215,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       stock: String(p.stock),
       tag: p.tag,
       description: p.description,
-      imageUrl: p.imageUrl,
+      photos: [p.imageUrl, ...(p.images ?? [])].filter(Boolean),
       active: p.active,
       featured: p.featured,
       hasOptions: hasVariants(p),
@@ -221,31 +230,80 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       })),
     })
     setFormError('')
+    setPhotoLink('')
     setModalOpen(true)
   }
 
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      setFormError('Product image must be under 5 MB.')
+    const input = e.target
+    const files = Array.from(input.files ?? [])
+    input.value = '' // let the same file be picked again after a removal
+    if (files.length === 0) return
+    const room = MAX_PRODUCT_IMAGES - form.photos.length
+    if (room <= 0) {
+      setFormError(`A piece can have up to ${MAX_PRODUCT_IMAGES} photos. Remove one to add another.`)
       return
     }
+    const tooBig = files.filter((f) => f.size > 5 * 1024 * 1024)
+    const usable = files.filter((f) => f.size <= 5 * 1024 * 1024).slice(0, room)
     setUploadingImg(true)
     setFormError('')
-    try {
-      const url = await uploadMediaFile(file, 'products')
-      setForm((prev) => ({ ...prev, imageUrl: url }))
-      showToast('Product photo uploaded.')
-    } catch (err) {
-      setFormError(
-        err instanceof ReceiptFileError
-          ? 'We couldn’t read this photo (iPhone HEIC photos often can’t be opened). Please use a JPG or PNG.'
-          : 'Could not upload the photo. Check your connection and try again.'
-      )
-    } finally {
-      setUploadingImg(false)
+    const uploaded: string[] = []
+    let failed = 0
+    let unreadable = 0
+    for (const file of usable) {
+      try {
+        uploaded.push(await uploadMediaFile(file, 'products'))
+      } catch (err) {
+        if (err instanceof ReceiptFileError) unreadable++
+        else failed++
+      }
     }
+    if (uploaded.length > 0) {
+      setForm((prev) => ({ ...prev, photos: [...prev.photos, ...uploaded].slice(0, MAX_PRODUCT_IMAGES) }))
+      showToast(uploaded.length === 1 ? 'Photo added.' : `${uploaded.length} photos added.`)
+    }
+    const problems: string[] = []
+    if (tooBig.length) problems.push(`${tooBig.length} photo${tooBig.length === 1 ? ' is' : 's are'} over 5 MB`)
+    if (unreadable) problems.push(`${unreadable} couldn’t be read (iPhone HEIC photos often can’t; use JPG or PNG)`)
+    if (failed) problems.push(`${failed} didn’t upload (check your connection)`)
+    if (files.length - tooBig.length > room) problems.push(`only ${room} more fit (${MAX_PRODUCT_IMAGES} max)`)
+    if (problems.length) setFormError(`Some photos weren’t added: ${problems.join('; ')}.`)
+    setUploadingImg(false)
+  }
+
+  function addPhotoByLink() {
+    const url = photoLink.trim()
+    if (!url) return
+    if (!/^(https?:\/\/|\/)/.test(url)) {
+      setFormError('Photo links must start with https:// (or / for images in this site).')
+      return
+    }
+    if (form.photos.length >= MAX_PRODUCT_IMAGES) {
+      setFormError(`A piece can have up to ${MAX_PRODUCT_IMAGES} photos. Remove one to add another.`)
+      return
+    }
+    if (form.photos.includes(url)) {
+      setFormError('That photo is already on this piece.')
+      return
+    }
+    setForm((f) => ({ ...f, photos: [...f.photos, url] }))
+    setPhotoLink('')
+    setFormError('')
+  }
+
+  function movePhoto(from: number, to: number) {
+    setForm((f) => {
+      if (to < 0 || to >= f.photos.length) return f
+      const next = [...f.photos]
+      const [item] = next.splice(from, 1)
+      next.splice(to, 0, item)
+      return { ...f, photos: next }
+    })
+  }
+
+  function removePhoto(index: number) {
+    setForm((f) => ({ ...f, photos: f.photos.filter((_, i) => i !== index) }))
   }
 
   function updateVariant(id: string, patch: Partial<VariantDraft>) {
@@ -340,8 +398,8 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
         return
       }
     }
-    if (!form.imageUrl.trim()) {
-      setFormError('Upload a photo of this piece (or paste its image URL) before saving.')
+    if (form.photos.length === 0) {
+      setFormError('Add at least one photo of this piece (upload, or paste a link) before saving.')
       return
     }
     if (!form.categoryId) {
@@ -377,7 +435,8 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       stock: form.hasOptions ? sumStock(variants) : numStock,
       tag: form.tag,
       description: form.description,
-      imageUrl: form.imageUrl,
+      imageUrl: form.photos[0],
+      images: form.photos.slice(1),
       active: form.active,
       featured: form.featured,
       variants,
@@ -568,56 +627,13 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                 </div>
 
                 {hasVariants(product) && (
-                  <ul className="divide-y divide-[#F4EFE6] border-y border-[#F4EFE6]">
-                    {product.variants.map((v) => {
-                      const busy = busyId === `${product.id}::${v.id}`
-                      const label = variantLabel(v)
-                      return (
-                        <li key={v.id} className="flex items-center gap-2 py-1">
-                          {v.imageUrl && (
-                            <img src={v.imageUrl} alt="" width={28} height={28} className="w-7 h-7 rounded-md object-cover shrink-0" />
-                          )}
-                          <span className="flex-1 min-w-0 text-xs">
-                            <span className="block font-semibold text-[#0F1F1D] truncate">{label}</span>
-                            {v.price ? (
-                              <span className="block text-[#3F4F4C] tabular-nums">{formatNaira(variantPrice(product, v))}</span>
-                            ) : null}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={busy || v.stock <= 0}
-                            onClick={() => handleStockDelta(product, -1, v)}
-                            aria-label={`Decrease stock for ${product.name}, ${label}`}
-                            className="min-w-[44px] min-h-[44px] rounded-lg border border-[#E2DACA] bg-[#FAF8F4] hover:bg-[#F4EFE6] disabled:opacity-40 flex items-center justify-center"
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span
-                            className={`text-xs font-bold w-7 text-center tabular-nums ${v.stock <= 0 ? 'text-[#B42318]' : ''}`}
-                          >
-                            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto" /> : v.stock}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleStockDelta(product, 1, v)}
-                            aria-label={`Increase stock for ${product.name}, ${label}`}
-                            className="min-w-[44px] min-h-[44px] rounded-lg border border-[#E2DACA] bg-[#FAF8F4] hover:bg-[#F4EFE6] disabled:opacity-40 flex items-center justify-center"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
+                  <VariantStockPanel product={product} busyId={busyId} onDelta={handleStockDelta} />
                 )}
 
                 {/* Stock Controls & Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   {hasVariants(product) ? (
-                    <span className="text-xs text-[#3F4F4C]">
-                      {product.variants.length} options · {product.stock} in total
-                    </span>
+                    <span />
                   ) : (
                   <div className="flex items-center gap-1.5">
                     <button
@@ -711,52 +727,119 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
             </div>
 
             <form onSubmit={handleSave} className="space-y-4">
-              {/* Image preview + upload */}
-              <div className="flex items-center gap-4">
-                {form.imageUrl ? (
-                  <img
-                    src={form.imageUrl}
-                    alt="Product preview"
-                    width={80}
-                    height={80}
-                    className="w-20 h-20 rounded-xl object-cover bg-[#E8DEC8] border border-[#E2DACA] shrink-0"
-                  />
-                ) : (
-                  <div
-                    aria-hidden="true"
-                    className="w-20 h-20 rounded-xl bg-[#F4EFE6] border border-dashed border-[#8C8270] text-[#3F4F4C] grid place-items-center shrink-0"
-                  >
-                    <Package className="w-6 h-6" />
+              {/* Photos: the first is the cover customers see on the shop card */}
+              <fieldset className="space-y-2.5">
+                <legend className="text-xs font-bold text-[#0F1F1D]">
+                  Photos * <span className="font-normal text-[#3F4F4C]">({form.photos.length}/{MAX_PRODUCT_IMAGES}, first is the cover)</span>
+                </legend>
+                {form.photos.length === 0 ? (
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-[#F4EFE6] border border-dashed border-[#8C8270] text-xs text-[#3F4F4C]">
+                    <Package className="w-6 h-6 shrink-0" aria-hidden="true" />
+                    <p>No photos yet. Add a few angles: front, side, inside and on the body sell best.</p>
                   </div>
+                ) : (
+                  <ul className="grid grid-cols-3 sm:grid-cols-4 gap-2" aria-label="Product photos">
+                    {form.photos.map((url, i) => (
+                      <li key={`${url.slice(0, 80)}-${i}`} className="relative rounded-xl overflow-hidden border border-[#E2DACA] bg-[#E8DEC8]">
+                        <img src={url} alt={i === 0 ? 'Cover photo' : `Photo ${i + 1}`} width={120} height={150} className="w-full aspect-[4/5] object-cover" />
+                        {i === 0 && (
+                          <span className="absolute top-1 left-1 bg-[#0B3D3A] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md">Cover</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removePhoto(i)}
+                          aria-label={`Remove photo ${i + 1}`}
+                          className="absolute top-0 right-0 min-w-[44px] min-h-[44px] flex items-start justify-end p-1"
+                        >
+                          <span className="w-7 h-7 rounded-full bg-white/95 border border-[#E2DACA] text-[#B42318] grid place-items-center">
+                            <X className="w-3.5 h-3.5" />
+                          </span>
+                        </button>
+                        <div className="flex border-t border-[#E2DACA] bg-white">
+                          <button
+                            type="button"
+                            onClick={() => movePhoto(i, i - 1)}
+                            disabled={i === 0}
+                            aria-label={`Move photo ${i + 1} earlier`}
+                            className="flex-1 min-h-[44px] grid place-items-center text-[#0F1F1D] hover:bg-[#F4EFE6] disabled:opacity-30"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          {i !== 0 && (
+                            <button
+                              type="button"
+                              onClick={() => movePhoto(i, 0)}
+                              aria-label={`Make photo ${i + 1} the cover`}
+                              title="Make cover"
+                              className="flex-1 min-h-[44px] grid place-items-center text-[#8A6A12] hover:bg-[#F4EFE6]"
+                            >
+                              <Star className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => movePhoto(i, i + 1)}
+                            disabled={i === form.photos.length - 1}
+                            aria-label={`Move photo ${i + 1} later`}
+                            className="flex-1 min-h-[44px] grid place-items-center text-[#0F1F1D] hover:bg-[#F4EFE6] disabled:opacity-30"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-                <div className="flex-1 space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <label
                     htmlFor="prod-img-upload"
-                    className="inline-flex items-center gap-2 min-h-[44px] px-3.5 rounded-xl border border-[#0B3D3A] text-[#0B3D3A] hover:bg-[#E3F0EE] text-xs font-bold cursor-pointer"
+                    aria-disabled={uploadingImg || form.photos.length >= MAX_PRODUCT_IMAGES}
+                    className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 rounded-xl border border-[#0B3D3A] text-[#0B3D3A] text-xs font-bold shrink-0 focus-within:ring-2 focus-within:ring-[#0B3D3A] ${
+                      uploadingImg || form.photos.length >= MAX_PRODUCT_IMAGES ? 'opacity-50 cursor-not-allowed' : 'hover:bg-[#E3F0EE] cursor-pointer'
+                    }`}
                   >
                     {uploadingImg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                    <span>{uploadingImg ? 'Uploading...' : 'Upload photo'}</span>
+                    <span>{uploadingImg ? 'Uploading…' : 'Upload photos'}</span>
                     <input
                       id="prod-img-upload"
                       type="file"
                       accept="image/*"
+                      multiple
+                      disabled={uploadingImg || form.photos.length >= MAX_PRODUCT_IMAGES}
                       onChange={handleImageUpload}
                       className="sr-only"
                     />
                   </label>
-                  <label htmlFor="prod-img-url" className="sr-only">
-                    Product image URL
-                  </label>
-                  <input
-                    id="prod-img-url"
-                    type="text"
-                    value={form.imageUrl}
-                    onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                    placeholder="Or paste image URL"
-                    className="w-full min-h-[44px] px-3 rounded-lg border border-[#E2DACA] bg-[#FAF8F4] text-xs"
-                  />
+                  <div className="flex flex-1 gap-2">
+                    <label htmlFor="prod-img-url" className="sr-only">
+                      Photo link
+                    </label>
+                    <input
+                      id="prod-img-url"
+                      type="url"
+                      value={photoLink}
+                      onChange={(e) => setPhotoLink(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          addPhotoByLink()
+                        }
+                      }}
+                      placeholder="Or paste a photo link"
+                      className="flex-1 min-w-0 min-h-[44px] px-3 rounded-lg border border-[#E2DACA] bg-[#FAF8F4] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={addPhotoByLink}
+                      disabled={!photoLink.trim()}
+                      className="min-h-[44px] px-3 rounded-lg border border-[#E2DACA] text-xs font-bold text-[#0F1F1D] inline-flex items-center gap-1.5 hover:bg-[#F4EFE6] disabled:opacity-50"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      Add
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </fieldset>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

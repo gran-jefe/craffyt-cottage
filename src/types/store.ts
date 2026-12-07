@@ -62,7 +62,10 @@ export interface Product {
   stock: number
   tag: string
   description: string
+  /** Cover photo: shown first everywhere (cards, cart, receipts). */
   imageUrl: string
+  /** More photos after the cover, in display order. Missing on products saved before galleries. */
+  images?: string[]
   active: boolean
   featured: boolean
   /** CatalogCategory.id, e.g. "waist-beads". Missing on products saved before categories existed. */
@@ -196,6 +199,12 @@ export interface DeliveryZone {
   label: string
   fee: number
   eta: string
+  /** false hides the option at checkout without deleting it. Missing = offered. */
+  active?: boolean
+  /** Items total (after coupon) at which this delivery becomes free. Missing or 0 = never free. */
+  freeOver?: number
+  /** Short extra detail shown under the option at checkout, e.g. "Waybill via GIG, pickup at their office". */
+  note?: string
 }
 
 export interface StoreSettings {

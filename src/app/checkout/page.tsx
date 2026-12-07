@@ -1,5 +1,6 @@
 'use client'
 
+import { offeredZones, zoneFee } from '@/lib/delivery'
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -132,7 +133,7 @@ export default function CheckoutPage() {
         if (cfg) {
           setSettings(cfg)
           // Only real fees from the admin: never fall back to built-in zones a customer could pay by mistake.
-          const zones = cfg.deliveryZones.filter((z) => z.label.trim())
+          const zones = offeredZones(cfg.deliveryZones)
           setSavedZones(zones)
           setSelectedZoneId((prev) => (zones.some((z) => z.id === prev) ? prev : zones[0]?.id ?? ''))
         } else {
@@ -152,10 +153,11 @@ export default function CheckoutPage() {
 
   const zones = savedZones ?? []
   const selectedZone = zones.find((z) => z.id === selectedZoneId)
-  const deliveryFee = selectedZone ? selectedZone.fee : 0
   // Re-worked out whenever the bag changes, so a minimum spend is always checked against today's items.
   const couponResult = appliedCoupon ? couponDiscount(appliedCoupon, subtotal) : null
   const discount = couponResult?.ok ? couponResult.amount : 0
+  // Free-delivery thresholds count what the customer pays for items, after any coupon.
+  const deliveryFee = selectedZone ? zoneFee(selectedZone, subtotal - discount) : 0
   const total = subtotal - discount + deliveryFee
 
   async function handleApplyCoupon() {
@@ -593,12 +595,25 @@ export default function CheckoutPage() {
                           aria-describedby={fieldA11y('deliveryZone')['aria-describedby']}
                           className={`w-full min-h-[44px] px-3.5 rounded-xl border ${fieldA11y('deliveryZone').borderClass} bg-[#FAF8F4] text-sm font-medium`}
                         >
-                          {zones.map((zone) => (
-                            <option key={zone.id} value={zone.id}>
-                              {zone.label} ({zone.fee === 0 ? 'Free' : formatNaira(zone.fee)}){zone.eta ? ` · ${zone.eta}` : ''}
-                            </option>
-                          ))}
+                          {zones.map((zone) => {
+                            const fee = zoneFee(zone, subtotal - discount)
+                            return (
+                              <option key={zone.id} value={zone.id}>
+                                {zone.label} ({fee === 0 ? 'Free' : formatNaira(fee)}){zone.eta ? ` · ${zone.eta}` : ''}
+                              </option>
+                            )
+                          })}
                         </select>
+                      )}
+                      {selectedZone && (selectedZone.note || (selectedZone.freeOver && deliveryFee > 0)) && (
+                        <div className="mt-1.5 space-y-0.5 text-xs text-[#3F4F4C] leading-relaxed">
+                          {selectedZone.note && <p>{selectedZone.note}</p>}
+                          {selectedZone.freeOver && deliveryFee > 0 ? (
+                            <p className="font-semibold text-[#0B3D3A]">
+                              Add {formatNaira(selectedZone.freeOver - (subtotal - discount))} more for free delivery.
+                            </p>
+                          ) : null}
+                        </div>
                       )}
                       {errors.deliveryZone && (
                         <p id="deliveryZone-error" className="text-xs text-[#B42318] mt-1">{errors.deliveryZone}</p>
