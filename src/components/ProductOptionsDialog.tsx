@@ -1,5 +1,6 @@
 'use client'
 
+import { ProductGallery, productPhotos } from '@/components/ProductGallery'
 import React, { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { formatNaira } from '@/lib/defaults'
@@ -119,13 +120,20 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
       >
         <div className="sm:grid sm:grid-cols-2">
           <div className="relative aspect-[4/3] sm:aspect-auto sm:min-h-full bg-[#E8DEC8]">
-            <img
-              src={photo}
-              alt={selected ? `${product.name}, ${[selected.color, selected.size].filter(Boolean).join(' / ')}` : product.name}
-              width={600}
-              height={750}
-              className="absolute inset-0 w-full h-full object-cover"
-            />
+            {photo === product.imageUrl && productPhotos(product).length > 1 ? (
+              // No option-specific photo: let the customer browse every angle.
+              <div className="absolute inset-0">
+                <ProductGallery photos={productPhotos(product)} alt={product.name} lazy={false} />
+              </div>
+            ) : (
+              <img
+                src={photo}
+                alt={selected ? `${product.name}, ${[selected.color, selected.size].filter(Boolean).join(' / ')}` : product.name}
+                width={600}
+                height={750}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
             <button
               type="button"
               onClick={onClose}

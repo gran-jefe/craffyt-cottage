@@ -22,6 +22,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: 'Shop the collection', short_name: 'Shop', url: '/#shop', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
       { name: 'Track my order', short_name: 'Track', url: '/track', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+      { name: 'Admin dashboard', short_name: 'Admin', url: '/admin', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
     ],
   }
 }

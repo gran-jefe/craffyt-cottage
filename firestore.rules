@@ -106,7 +106,7 @@ service cloud.firestore {
     function isValidProduct(data) {
       let allowedKeys = [
         'name', 'collection', 'price', 'stock', 'tag',
-        'description', 'imageUrl', 'active', 'featured', 'variants', 'categoryId', 'collectionId',
+        'description', 'imageUrl', 'images', 'active', 'featured', 'variants', 'categoryId', 'collectionId',
         'discount', 'createdAt', 'updatedAt'
       ];
       let requiredKeys = [
@@ -122,6 +122,8 @@ service cloud.firestore {
         validOptionalString(data, 'tag', 40) &&
         validOptionalString(data, 'description', 800) &&
         isSafeMediaValue(data.imageUrl, 1, false, 700000) &&
+        // Extra gallery photos after the cover (cover + 7 = 8 in all).
+        (!('images' in data) || (data.images is list && data.images.size() <= 7)) &&
         data.active is bool &&
         data.featured is bool &&
         // Colour/size options. Rules can't loop over a list, so each option's fields are

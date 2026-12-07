@@ -1,5 +1,6 @@
 'use client'
 
+import { ProductGallery, productPhotos } from '@/components/ProductGallery'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -487,16 +488,12 @@ export function StorefrontClient() {
       <li key={key ?? product.id} data-reveal="">
         <article className="group h-full flex flex-col">
           <div className="relative aspect-[4/5] rounded-xl overflow-hidden bg-[#E8DEC8]">
-            <img
-              src={product.imageUrl}
+            <ProductGallery
+              photos={productPhotos(product)}
               alt={product.name}
-              width={600}
-              height={750}
-              loading="lazy"
-              decoding="async"
-              className={`w-full h-full object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.05] ${
-                soldOut ? 'opacity-60 grayscale' : ''
-              }`}
+              imgClassName={`transition-transform duration-500 ease-out ${
+                productPhotos(product).length > 1 ? '' : 'motion-safe:group-hover:scale-[1.05]'
+              } ${soldOut ? 'opacity-60 grayscale' : ''}`}
             />
             {product.tag && !soldOut && (
               <span className="absolute top-2 left-2 sm:top-3 sm:left-3 max-w-[calc(100%-1rem)] truncate bg-[#FAF8F4]/95 text-[#0F1F1D] text-xs font-medium px-2 py-1 rounded-md">

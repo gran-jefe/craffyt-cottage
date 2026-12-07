@@ -1,5 +1,6 @@
 'use client'
 
+import { zoneFee } from '@/lib/delivery'
 import React, { useEffect, useState } from 'react'
 import {
   Eye,
@@ -172,9 +173,9 @@ function auditOrderTotals(order: Order, products: Product[], zones: DeliveryZone
       issues.push(
         `Delivery zone "${order.deliveryZone}" isn't one of your current zones (it may have been renamed). Check the ${formatNaira(order.deliveryFee)} delivery fee.`
       )
-    } else if (Math.abs(zone.fee - order.deliveryFee) >= 1) {
+    } else if (Math.abs(zoneFee(zone, order.subtotal - discount) - order.deliveryFee) >= 1) {
       issues.push(
-        `Delivery was charged at ${formatNaira(order.deliveryFee)}; ${zone.label} costs ${formatNaira(zone.fee)}.`
+        `Delivery was charged at ${formatNaira(order.deliveryFee)}; ${zone.label} costs ${formatNaira(zoneFee(zone, order.subtotal - discount))} for this order.`
       )
     }
   }

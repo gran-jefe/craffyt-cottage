@@ -27,7 +27,13 @@ export function SiteFooter() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="mt-8 pt-6 border-t border-[#1F5550] flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <p className="text-xs text-[#CFC6B2]/80">© 2026 Crafty Cottage. All rights reserved.</p>
-          <InstallAppButton />
+          <div className="flex flex-wrap items-center gap-x-5">
+            <InstallAppButton />
+            {/* Owners sign in here; in the installed app there's no address bar to type /admin. */}
+            <Link href="/admin" className="min-h-[44px] flex items-center text-xs text-[#CFC6B2] hover:text-white underline-offset-4 hover:underline transition-colors duration-150">
+              Shop admin
+            </Link>
+          </div>
         </div>
       </div>
     </footer>

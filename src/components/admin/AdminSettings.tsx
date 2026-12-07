@@ -1,11 +1,12 @@
 'use client'
 
 import React, { useState } from 'react'
-import { Save, Loader2, Plus, Trash2, AlertCircle } from 'lucide-react'
+import { Save, Loader2, Plus, Trash2, AlertCircle, ChevronUp, ChevronDown, Truck } from 'lucide-react'
 import { saveStoreSettings } from '@/lib/storeService'
 import { NUBAN_PATTERN } from '@/lib/defaults'
 import { useCart } from '@/context/CartContext'
-import type { StoreSettings } from '@/types/store'
+import type { DeliveryZone, StoreSettings } from '@/types/store'
+import { formatNaira } from '@/lib/defaults'
 
 interface Props {
   initialSettings: StoreSettings
@@ -25,6 +26,31 @@ function validateSettings(s: StoreSettings): Partial<Record<FieldKey, string>> {
   if (!/^234\d{10}$/.test(s.whatsappNumber.trim()))
     errors.whatsappNumber = 'Use the international format without +, e.g. 2348031234567.'
   return errors
+}
+
+/** Problems with one delivery option, by zone id. */
+type ZoneErrors = Record<string, string>
+
+function validateZones(zones: DeliveryZone[]): ZoneErrors {
+  const errors: ZoneErrors = {}
+  const seen = new Set<string>()
+  for (const z of zones) {
+    const name = z.label.trim()
+    if (name.length < 2) errors[z.id] = 'Give this option a name customers will recognise.'
+    else if (seen.has(name.toLowerCase())) errors[z.id] = 'Two options share this name. Make each one distinct.'
+    else if (!Number.isFinite(z.fee) || z.fee < 0) errors[z.id] = 'The fee must be ₦0 or more.'
+    else if (z.freeOver !== undefined && (!Number.isFinite(z.freeOver) || z.freeOver < 0))
+      errors[z.id] = 'The free-delivery amount must be ₦0 or more.'
+    seen.add(name.toLowerCase())
+  }
+  return errors
+}
+
+/** Whole naira from a text box; blank → undefined. */
+function nairaOrUndefined(text: string): number | undefined {
+  const t = text.trim()
+  if (!t) return undefined
+  return Math.max(0, Math.round(Number(t)))
 }
 
 const FIELD_ORDER: FieldKey[] = ['bankName', 'accountName', 'accountNumber', 'whatsappNumber']
@@ -51,6 +77,30 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
   const [confirmingBank, setConfirmingBank] = useState(false)
+  const [zoneErrors, setZoneErrors] = useState<ZoneErrors>({})
+
+  function updateZone(id: string, patch: Partial<DeliveryZone>) {
+    setForm((f) => ({ ...f, deliveryZones: f.deliveryZones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }))
+    setConfirmingBank(false)
+    if (zoneErrors[id]) setZoneErrors((prev) => ({ ...prev, [id]: '' }))
+  }
+
+  function moveZone(index: number, delta: number) {
+    setForm((f) => {
+      const to = index + delta
+      if (to < 0 || to >= f.deliveryZones.length) return f
+      const next = [...f.deliveryZones]
+      const [z] = next.splice(index, 1)
+      next.splice(to, 0, z)
+      return { ...f, deliveryZones: next }
+    })
+  }
+
+  function addZone() {
+    const id = `zone-${Date.now()}`
+    setForm((f) => ({ ...f, deliveryZones: [...f.deliveryZones, { id, label: '', fee: 0, eta: '', active: true }] }))
+    requestAnimationFrame(() => document.getElementById(`zone-name-${id}`)?.focus())
+  }
 
   function a11y(field: FieldKey) {
     const message = errors[field]
@@ -86,6 +136,14 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
       document.getElementById(FIELD_IDS[first])?.focus()
       return
     }
+    const nextZoneErrors = validateZones(form.deliveryZones)
+    setZoneErrors(nextZoneErrors)
+    const badZone = form.deliveryZones.find((z) => nextZoneErrors[z.id])
+    if (badZone) {
+      setConfirmingBank(false)
+      document.getElementById(`zone-name-${badZone.id}`)?.focus()
+      return
+    }
     // Changing where customers send money gets an explicit read-back before it goes live.
     if (bankChanged && !confirmingBank) {
       setConfirmingBank(true)
@@ -104,6 +162,19 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
         accountName: form.accountName.trim(),
         accountNumber: form.accountNumber.trim(),
         whatsappNumber: form.whatsappNumber.trim(),
+        // Firestore rejects undefined, so optional fields are left off rather than blank.
+        deliveryZones: form.deliveryZones.map((z) => {
+          const clean: DeliveryZone = {
+            id: z.id,
+            label: z.label.trim(),
+            fee: Math.round(z.fee),
+            eta: z.eta.trim(),
+            active: z.active !== false,
+          }
+          if (z.freeOver && z.freeOver > 0) clean.freeOver = Math.round(z.freeOver)
+          if (z.note?.trim()) clean.note = z.note.trim()
+          return clean
+        }),
       })
       setConfirmingBank(false)
       await onRefresh()
@@ -226,83 +297,187 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
         </div>
       </section>
 
-      {/* Delivery Zones */}
-      <section className="bg-white rounded-2xl border border-[#E2DACA] p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-serif-display text-lg font-bold text-[#0F1F1D]">
-            Delivery zones and fees
-          </h3>
+      {/* Delivery options */}
+      <section className="bg-white rounded-2xl border border-[#E2DACA] p-5 sm:p-6 space-y-4" aria-labelledby="delivery-title">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 id="delivery-title" className="font-serif-display text-lg font-bold text-[#0F1F1D]">
+              Delivery options and fees
+            </h3>
+            <p className="text-xs text-[#3F4F4C] leading-relaxed">
+              Customers pick one of these at checkout, in this order. Turn an option off to hide it without losing it.
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() =>
-              setForm({
-                ...form,
-                deliveryZones: [
-                  ...form.deliveryZones,
-                  { id: `zone-${Date.now()}`, label: 'New delivery zone', fee: 3000, eta: '2–3 days' },
-                ],
-              })
-            }
-            className="min-h-[44px] px-3 rounded-lg border border-[#0B3D3A] text-[#0B3D3A] text-xs font-bold flex items-center gap-1"
+            onClick={addZone}
+            className="min-h-[44px] px-3 rounded-lg border border-[#0B3D3A] text-[#0B3D3A] hover:bg-[#E3F0EE] text-xs font-bold flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-[#0B3D3A]"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add zone</span>
+            <span>Add delivery option</span>
           </button>
         </div>
 
-        <div className="space-y-3">
-          {form.deliveryZones.map((zone, idx) => (
-            <div key={zone.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-              <input
-                type="text"
-                aria-label="Zone name"
-                value={zone.label}
-                onChange={(e) => {
-                  const next = [...form.deliveryZones]
-                  next[idx] = { ...zone, label: e.target.value }
-                  setForm({ ...form, deliveryZones: next })
-                }}
-                className="sm:col-span-5 min-h-[44px] px-3 rounded-lg border border-[#E2DACA] bg-[#FAF8F4] text-xs font-semibold"
-              />
-              <input
-                type="number"
-                aria-label="Delivery fee in Naira"
-                min="0"
-                value={zone.fee}
-                onChange={(e) => {
-                  const next = [...form.deliveryZones]
-                  next[idx] = { ...zone, fee: Math.max(0, Number(e.target.value)) }
-                  setForm({ ...form, deliveryZones: next })
-                }}
-                className="sm:col-span-3 min-h-[44px] px-3 rounded-lg border border-[#E2DACA] bg-[#FAF8F4] text-xs"
-              />
-              <input
-                type="text"
-                aria-label="Estimated delivery time"
-                value={zone.eta}
-                onChange={(e) => {
-                  const next = [...form.deliveryZones]
-                  next[idx] = { ...zone, eta: e.target.value }
-                  setForm({ ...form, deliveryZones: next })
-                }}
-                className="sm:col-span-3 min-h-[44px] px-3 rounded-lg border border-[#E2DACA] bg-[#FAF8F4] text-xs"
-              />
-              <button
-                type="button"
-                aria-label="Remove delivery zone"
-                onClick={() =>
-                  setForm({
-                    ...form,
-                    deliveryZones: form.deliveryZones.filter((_, i) => i !== idx),
-                  })
-                }
-                className="sm:col-span-1 min-h-[44px] rounded-lg border border-[#E2DACA] text-[#B42318] flex items-center justify-center"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
+        {form.deliveryZones.length === 0 ? (
+          <div className="flex flex-col items-center text-center gap-2 py-8 px-4 rounded-xl border border-dashed border-[#8C8270] bg-[#FAF8F4]">
+            <Truck className="w-6 h-6 text-[#3F4F4C]" aria-hidden="true" />
+            <p className="text-sm font-bold text-[#0F1F1D]">No delivery options yet</p>
+            <p className="text-xs text-[#3F4F4C] max-w-sm">
+              Customers can&apos;t choose how to get their order until you add at least one, such as pickup or a dispatch rider.
+            </p>
+            <button
+              type="button"
+              onClick={addZone}
+              className="mt-1 min-h-[44px] px-4 rounded-xl bg-[#0B3D3A] hover:bg-[#04201F] text-white text-xs font-bold"
+            >
+              Add your first delivery option
+            </button>
+          </div>
+        ) : (
+          <ol className="space-y-3">
+            {form.deliveryZones.map((zone, idx) => {
+              const off = zone.active === false
+              const err = zoneErrors[zone.id]
+              const base = 'w-full min-h-[44px] px-3 rounded-lg border bg-[#FAF8F4] text-sm'
+              return (
+                <li
+                  key={zone.id}
+                  className={`rounded-xl border p-3.5 space-y-3 ${err ? 'border-[#B42318]' : 'border-[#E2DACA]'} ${off ? 'bg-[#F4EFE6]' : 'bg-white'}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 min-h-[44px] text-xs font-bold text-[#0F1F1D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!off}
+                        onChange={(e) => updateZone(zone.id, { active: e.target.checked })}
+                        className="w-4 h-4 accent-[#0B3D3A]"
+                      />
+                      {off ? 'Hidden at checkout' : 'Offered at checkout'}
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => moveZone(idx, -1)}
+                        disabled={idx === 0}
+                        aria-label={`Move ${zone.label || 'this option'} up`}
+                        className="min-w-[44px] min-h-[44px] rounded-lg border border-[#E2DACA] grid place-items-center hover:bg-[#F4EFE6] disabled:opacity-30"
+                      >
+                        <ChevronUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveZone(idx, 1)}
+                        disabled={idx === form.deliveryZones.length - 1}
+                        aria-label={`Move ${zone.label || 'this option'} down`}
+                        className="min-w-[44px] min-h-[44px] rounded-lg border border-[#E2DACA] grid place-items-center hover:bg-[#F4EFE6] disabled:opacity-30"
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${zone.label || 'this delivery option'}`}
+                        onClick={() =>
+                          setForm((f) => ({ ...f, deliveryZones: f.deliveryZones.filter((z) => z.id !== zone.id) }))
+                        }
+                        className="min-w-[44px] min-h-[44px] rounded-lg border border-[#E2DACA] text-[#B42318] grid place-items-center hover:bg-red-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
+                    <div className="sm:col-span-4">
+                      <label htmlFor={`zone-name-${zone.id}`} className="block text-xs font-bold mb-1">Name *</label>
+                      <input
+                        id={`zone-name-${zone.id}`}
+                        type="text"
+                        value={zone.label}
+                        maxLength={80}
+                        placeholder="e.g. Lagos doorstep delivery"
+                        onChange={(e) => updateZone(zone.id, { label: e.target.value })}
+                        aria-invalid={Boolean(err)}
+                        aria-describedby={err ? `zone-err-${zone.id}` : undefined}
+                        className={`${base} font-semibold ${err ? 'border-[#B42318]' : 'border-[#E2DACA]'}`}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor={`zone-fee-${zone.id}`} className="block text-xs font-bold mb-1">Fee (₦) *</label>
+                      <input
+                        id={`zone-fee-${zone.id}`}
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        step="50"
+                        value={Number.isFinite(zone.fee) ? zone.fee : ''}
+                        onChange={(e) => updateZone(zone.id, { fee: e.target.value === '' ? NaN : Number(e.target.value) })}
+                        className={`${base} tabular-nums border-[#E2DACA]`}
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label htmlFor={`zone-eta-${zone.id}`} className="block text-xs font-bold mb-1">Delivery time</label>
+                      <input
+                        id={`zone-eta-${zone.id}`}
+                        type="text"
+                        value={zone.eta}
+                        maxLength={60}
+                        placeholder="e.g. 2–3 business days"
+                        onChange={(e) => updateZone(zone.id, { eta: e.target.value })}
+                        className={`${base} border-[#E2DACA]`}
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label htmlFor={`zone-free-${zone.id}`} className="block text-xs font-bold mb-1">
+                        Free when items total (₦) reaches
+                      </label>
+                      <input
+                        id={`zone-free-${zone.id}`}
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        step="1000"
+                        value={zone.freeOver ?? ''}
+                        placeholder="Blank = never free"
+                        onChange={(e) => updateZone(zone.id, { freeOver: nairaOrUndefined(e.target.value) })}
+                        className={`${base} tabular-nums border-[#E2DACA]`}
+                      />
+                    </div>
+                    <div className="sm:col-span-6">
+                      <label htmlFor={`zone-note-${zone.id}`} className="block text-xs font-bold mb-1">
+                        Note for customers <span className="font-normal text-[#3F4F4C]">(optional)</span>
+                      </label>
+                      <input
+                        id={`zone-note-${zone.id}`}
+                        type="text"
+                        value={zone.note ?? ''}
+                        maxLength={140}
+                        placeholder="e.g. Waybill via GIG, collect at their office"
+                        onChange={(e) => updateZone(zone.id, { note: e.target.value })}
+                        className={`${base} border-[#E2DACA]`}
+                      />
+                    </div>
+                  </div>
+
+                  {err ? (
+                    <p id={`zone-err-${zone.id}`} className="flex items-center gap-1.5 text-xs text-[#B42318]">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      {err}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[#3F4F4C]">
+                      Customers see:{' '}
+                      <strong className="text-[#0F1F1D]">
+                        {zone.label.trim() || 'Untitled'} ·{' '}
+                        {!Number.isFinite(zone.fee) || zone.fee <= 0 ? 'Free' : formatNaira(zone.fee)}
+                      </strong>
+                      {zone.freeOver ? ` (free on orders of ${formatNaira(zone.freeOver)} or more)` : ''}
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
       </section>
 
       {confirmingBank ? (

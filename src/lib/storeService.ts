@@ -302,6 +302,9 @@ export async function seedInitialProducts(): Promise<void> {
   writeDemo(DEMO_KEYS.products, DEFAULT_PRODUCTS)
 }
 
+/** Cover + extra photos a product can hold (kept in step with firestore.rules). */
+export const MAX_PRODUCT_IMAGES = 8
+
 export async function saveProduct(
   input: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string }
 ): Promise<Product> {
@@ -323,6 +326,8 @@ export async function saveProduct(
   }
   // Omitted rather than [] so products without options keep their original shape.
   if (variants.length > 0) payload.variants = variants
+  const images = (input.images ?? []).map((u) => u.trim()).filter((u) => u && u !== payload.imageUrl).slice(0, MAX_PRODUCT_IMAGES - 1)
+  if (images.length > 0) payload.images = images
   if (input.categoryId) payload.categoryId = input.categoryId
   if (input.collectionId) payload.collectionId = input.collectionId
   if (isUsableDiscount(input.discount)) {
